@@ -1,21 +1,15 @@
-version: '3'
-
 services:
-  app:
-    image: hardrack-twitch-overlay
+  overlay:
+    image: overlay-hardrack-obs
     build: .
     ports:
       - '3000:3000'
     restart: always
+    # Names only: the values come from the untracked .env next to this file, or
+    # from the deployment environment. The NUXT_ prefix is what Nuxt's runtime
+    # config reads; the image is built without any secret.
     environment:
-      - TWITCH_OAUTH_URL=${TWITCH_OAUTH_URL}
-      - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID}
-      - TWITCH_CLIENT_SECRET=${TWITCH_CLIENT_SECRET}
-  nginx:
-    image: nginx:stable
-    ports:
-      - '80:80'
-    volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
-    depends_on:
-      - app
+      - NUXT_TWITCH_CLIENT_ID=${NUXT_TWITCH_CLIENT_ID:-}
+      - NUXT_TWITCH_CLIENT_SECRET=${NUXT_TWITCH_CLIENT_SECRET:-}
+      - NUXT_TWITCH_OAUTH_URL=${NUXT_TWITCH_OAUTH_URL:-}
+      - NUXT_OVERLAY_API_KEY=${NUXT_OVERLAY_API_KEY:-}

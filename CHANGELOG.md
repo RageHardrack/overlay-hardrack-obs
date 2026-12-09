@@ -53,6 +53,20 @@ All notable changes to this project are documented in this file. The format foll
 - **`compatibilityDate`**: `nuxt.config.ts` pins `2026-12-08`, so Nitro no longer warns and falls
   back to `2024-04-03`. `package.json` also declares `"type": "module"`, which removes the
   double-parse warning for the ESM config.
+- **CI**: `.github/workflows/ci.yml` mirrors Leon's pipeline — it runs on every push to `dev` and on
+  every pull request into `dev` or `main`, installs with `bun install --frozen-lockfile`, then runs
+  `bun x prettier --check .`, `bun x nuxi typecheck`, `bun run build`, `bun test` and the tests of
+  the release-notes script. `bun test` runs after the build on purpose: the HTTP suite needs
+  `.output/`.
+- **release automation**: `.github/workflows/release-check.yml` validates a release PR (source
+  branch `dev` or `hotfix/*`, a new dated `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md` whose
+  tag does not exist, and a non-empty `## Resumen (ES)` section in the PR body), and
+  `.github/workflows/release.yml` runs on every push to `main`: the tests again, then
+  `ghcr.io/ragehardrack/overlay-hardrack-obs:vX.Y.Z` (plus `:latest` and `:<sha>`) built and pushed
+  for `linux/amd64`, and only then the GitHub Release whose `release` event publishes the Discord
+  changelog through Guilliman. `.github/scripts/release-notes.sh` (copied from Leon, with its own
+  `bun`-free bash test suite) extracts the version and notes, and
+  `.github/pull_request_template.md` carries the `## Resumen (ES)` section the check requires.
 
 ### Changed
 
@@ -104,10 +118,25 @@ All notable changes to this project are documented in this file. The format foll
   default font: a measured 87 376 to 97 875 differing pixels per route at 1920×1080. With the token
   in place the five OBS routes are pixel-identical to the previous commit. Giving the title a real
   font needs a new `@font-face` plus the font file, which is a design decision, not a cleanup.
+- **compose without the nginx sidecar**: `docker-compose.yml` is now a single `overlay` service that
+  builds the image, publishes `3000:3000` and forwards the four `NUXT_*` runtime names from the
+  untracked `.env` instead of the bare `TWITCH_*` names `runtimeConfig` no longer reads (and an API
+  key that was never forwarded at all). The obsolete `version: '3'` field and the `hardrack-twitch-overlay`
+  image name are gone. This supersedes the earlier note that `docker-compose.yml` and
+  `nginx/default.conf` kept their behavior during the bun migration. Verified with Compose itself:
+  before the change `GET /api/chat-bot/stop` with the right key answered `503` because
+  `NUXT_OVERLAY_API_KEY` never reached the container; after it, `/main-show` and the guarded route
+  both answer `200`. In production the workspace `nginx-proxy` fronts the container, so no proxy
+  belongs in this repository. The root Compose file maps its own `.env` names to the four `NUXT_`
+  ones, so the VPS deployment reads the same runtime config as the local one.
 
 ### Removed
 
 - `nuxt-icon`, the deprecated module `@nuxt/icon` replaces.
+- **`nginx/`**: `nginx/default.conf` proxied to `app:3000` on port `8081` while Compose published
+  `80:80`, with `server_name $DOMAIN` never set — unusable as committed. The container is now fronted
+  by Lascar's own `nginx-proxy` and `acme-companion` in the root Compose file, so the sidecar, its
+  config and the `nginx` line in `.dockerignore` are gone.
 - `@nuxtjs/tailwindcss`, replaced by `@tailwindcss/vite` and the CSS-first Tailwind 4 setup.
 - `tailwind.config.js`: its palette, fonts and keyframes now live in the `@theme` block of
   `app/assets/css/tailwind.css`.
@@ -157,5 +186,7 @@ All notable changes to this project are documented in this file. The format foll
   `overlayApiKey` — now default to `''`, and Nuxt's runtime override convention fills them from
   `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`, `NUXT_TWITCH_OAUTH_URL` and
   `NUXT_OVERLAY_API_KEY` when the server starts. The bare `TWITCH_*` spellings are no longer read;
-  the README documents the new names. `docker-compose.yml` still forwards the old ones and is
-  updated with the Lascar deployment work.
+  the README documents the new names. The repo-local `docker-compose.yml` forwards the `NUXT_` names
+  directly, and the root Lascar `docker-compose.yml` maps its own `.env` names
+  (`TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL`, `OVERLAY_API_KEY`) to them, so
+  both entry points hand the container what Nitro resolves at boot.

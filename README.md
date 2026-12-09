@@ -165,7 +165,8 @@ built without secrets and receives them from the deployment environment. Reading
 `process.env.TWITCH_*` in `nuxt.config.ts` inlined whatever the build machine happened to have, so
 the shipped image carried empty (or wrong) credentials. The bare `TWITCH_CLIENT_ID`,
 `TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL` and `OVERLAY_API_KEY` spellings are **not** read any
-more — use the `NUXT_` names, or nothing is configured.
+more — use the `NUXT_` names, or nothing is configured. The root Lascar Compose file does exactly
+that mapping from its own `.env` names (see [Deployment](#production-the-lascar-vps)).
 
 The OBS scenes render without any of these. The Twitch routes need the three Twitch values; every
 `/api/*` route needs `NUXT_OVERLAY_API_KEY` and answers 503 without it.
@@ -248,42 +249,80 @@ The project follows GitFlow with two long-lived branches:
 - Changes are collected in the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). A release
   moves those entries under `## [X.Y.Z] - YYYY-MM-DD`; no version has been released yet.
 
+### Continuous integration and releases
+
+- [`ci.yml`](.github/workflows/ci.yml) runs on every push to `dev` and on every pull request into
+  `dev` or `main`: `bun install --frozen-lockfile`, `bun x prettier --check .`,
+  `bun x nuxi typecheck`, `bun run build`, `bun test` and the tests of the release-notes script.
+- A release PR (`dev → main`, or `hotfix/* → main`) is validated by
+  [`release-check.yml`](.github/workflows/release-check.yml): the source branch, a new dated
+  `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md` whose tag does not exist yet, and a non-empty
+  `## Resumen (ES)` section in the PR body. The template in
+  [`.github/pull_request_template.md`](.github/pull_request_template.md) carries that section.
+- On merge to `main`, [`release.yml`](.github/workflows/release.yml) runs the tests again, pushes
+  `ghcr.io/ragehardrack/overlay-hardrack-obs:vX.Y.Z`, `:latest` and `:<sha>` for `linux/amd64`, and
+  only then creates the GitHub Release. That release event is what publishes the Discord changelog
+  through Guilliman, the workspace service; the release repository only needs its webhook (see
+  Deployment).
+
 ## Deployment (Docker Compose)
 
-Two files drive the container setup:
+Three pieces drive the container setup:
 
 - [`Dockerfile`](Dockerfile): three `oven/bun:1.4.0-alpine` stages — install with
   `bun install --frozen-lockfile`, build with `bun run build`, then run the Nitro server with
-  `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user.
-- [`docker-compose.yml`](docker-compose.yml): an `app` service that builds that Dockerfile, publishes
-  `3000:3000` and passes `TWITCH_OAUTH_URL`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from the
-  environment; plus an `nginx:stable` service that publishes port 80 and mounts
-  [`nginx/default.conf`](nginx/default.conf), which proxies to `app:3000`.
+  `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user. It is built without
+  any secret: the four `NUXT_*` variables are read when the server starts, not when it builds.
+- [`docker-compose.yml`](docker-compose.yml): one `overlay` service that builds that Dockerfile,
+  publishes `3000:3000` and forwards `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`,
+  `NUXT_TWITCH_OAUTH_URL` and `NUXT_OVERLAY_API_KEY` from the untracked `.env` next to it (or from
+  the shell). It has no `version:` field and no nginx sidecar.
+- [`.github/workflows/`](.github/workflows): `ci.yml`, `release-check.yml` and `release.yml`.
 
-> Compose does not run the current app correctly yet: it still forwards the bare `TWITCH_*` names,
-> which `runtimeConfig` no longer reads, and it forwards no `NUXT_OVERLAY_API_KEY`, so the container
-> starts with empty Twitch values and the API answers 503. The four variables it must pass are
-> `NUXT_TWITCH_OAUTH_URL`, `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET` and
-> `NUXT_OVERLAY_API_KEY`. See Known issues.
-
-Build the image on its own:
+Run it locally with the four names in an untracked `.env` beside `docker-compose.yml`:
 
 ```bash
-docker build -t hardrack-twitch-overlay .
+docker compose up --build   # http://localhost:3000
+docker compose down
 ```
 
-> The nginx sidecar is not usable as committed: its config listens on `8081` while Compose publishes
-> port 80, and `$DOMAIN` is never provided. See Known issues.
+Build and run the image on its own:
+
+```bash
+docker build -t overlay-hardrack-obs .
+docker run --rm -p 3000:3000 --env-file .env overlay-hardrack-obs
+```
+
+### Production: the Lascar VPS
+
+The overlay ships as `ghcr.io/ragehardrack/overlay-hardrack-obs:vX.Y.Z` (plus `:latest`,
+`linux/amd64`), published by [`release.yml`](.github/workflows/release.yml) when a release PR merges
+into `main`. Nothing compiles on the VPS: it only pulls the image.
+
+This repository ships **no nginx**: the workspace root [`docker-compose.yml`](../docker-compose.yml)
+runs the image as the `overlay` service on the `lascar-network` and declares `VIRTUAL_HOST` and
+`LETSENCRYPT_HOST`, so the shared `nginx-proxy` and `acme-companion` front it at
+`https://overlay.dragon-azul.dev` with a Let's Encrypt certificate.
+
+> The root Compose file owns the runtime environment: it maps its own `.env` names
+> `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL` and `OVERLAY_API_KEY` to the
+> container's `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`, `NUXT_TWITCH_OAUTH_URL` and
+> `NUXT_OVERLAY_API_KEY`, which is what Nitro resolves at boot. Inside the container only the
+> `NUXT_` names matter.
+
+The Discord changelog runs through Guilliman, the workspace service: add a GitHub webhook on this
+repository for the `workflow_run` and `release` events, pointing at
+`https://api.dragon-azul.dev/api/v1/webhooks/github` with the shared `GITHUB_WEBHOOK_SECRET` and the
+`X-Hub-Signature-256` HMAC it signs. Guilliman reads the release notes this workflow publishes, so
+it needs no code change: it does not filter webhooks by repository, and it sends them to its
+`DISCORD_CHANGELOG_CHANNEL_ID`.
 
 ## Known issues
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                    | Detail                                                                                                                                                                                                                                                                                                                                                 |
-| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                                                                                                                                                                                                                 |
-| Compose env names        | `docker-compose.yml` still forwards `TWITCH_OAUTH_URL`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` and no API key. The app reads `NUXT_TWITCH_OAUTH_URL`, `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET` and `NUXT_OVERLAY_API_KEY` (see Environment variables); with the current file the container runs with empty values and a closed API. |
-| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                                                                                                                                                                                                                 |
-| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                                                                                                                         |
-| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title.                                                                                                |
-| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                                                                                                                          |
+| Issue                    | Detail                                                                                                                                                                                                                                                  |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                          |
+| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title. |
+| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                           |
