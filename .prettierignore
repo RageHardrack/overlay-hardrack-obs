@@ -10,8 +10,5 @@ public/
 # Lockfile
 bun.lock
 
-# YAML is not covered by the format script
-docker-compose.yml
-
 # Logs
 *.log

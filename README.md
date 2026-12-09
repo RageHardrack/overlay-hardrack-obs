@@ -1,42 +1,191 @@
-# Nuxt 3 Minimal Starter
+# Overlay Hardrack OBS — Twitch Stream Overlay
 
-Look at the [Nuxt 3 documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+**Overlay Hardrack OBS** is the personal stream overlay for the Hardrack channel, built as a Nuxt 3
+app that OBS renders as browser sources. Every route is one scene element — the main show layout,
+the camera frame, the chat and screen frames, the "be right back" card, the pre-stream countdown and
+the goodbye screen — and each scene is added to OBS as a Browser Source pointing at that route.
 
-## Setup
+> **The on-stream copy stays in Spanish.** Headings such as `El Stream empieza en:` or
+> `Volveré pronto` are what viewers read, so they keep their Spanish wording. This documentation,
+> the commits and the changelog are in English, per the Lascar workspace rules.
 
-Make sure to install the dependencies:
+The app renders with SSR and is styled with Tailwind using a dark navy/gold neon palette; the
+animated glow comes from the `neonText` and `frame-border` utilities in
+[`assets/css/tailwind.css`](assets/css/tailwind.css). Camera, chat and screen areas are framed
+placeholders — the actual capture lives in OBS, behind or below those frames.
 
-```bash
-# yarn
-yarn install
+---
 
-# npm
-npm install
-
-# pnpm
-pnpm install
-```
-
-## Development Server
-
-Start the development server on [localhost:3000](http://localhost:3000)
+## Quick path
 
 ```bash
-npm run dev
+cd overlay-hardrack-obs
+bun install
+bun run dev     # http://overlay-hardrack-obs.localhost:1355
 ```
 
-## Production
+Then, in OBS: **Sources → + → Browser**, paste the route URL, and size the source to your scene.
 
-Build the application for production:
+Prerequisites:
+
+| Requirement | Why                                                    |
+| :---------- | :----------------------------------------------------- |
+| Bun 1.4     | The only package manager this project uses             |
+| Node ≥ 24   | Portless (the dev proxy) declares `engines.node >= 24` |
+| Docker      | Only for building or running the container image       |
+
+---
+
+## Scenes in OBS (routes)
+
+Add each route as its own Browser Source. The `main` layout fills the viewport (a six-row, full
+height grid with `overflow: hidden`), so give the source the resolution of your scene rather than a
+small box — nothing scrolls.
+
+| Route            | Use in OBS                      | What it shows                                                                              |
+| :--------------- | :------------------------------ | :----------------------------------------------------------------------------------------- |
+| `/`              | Full-screen starting scene      | Channel banner plus a full-width, full-height camera frame                                 |
+| `/main-show`     | Main live scene                 | Banner, header camera frame, 21:9 screen frame, chat frame, footer with the social handles |
+| `/countdown`     | Pre-stream countdown            | Banner and a five-minute countdown (`El Stream empieza en:`) driven by `useCountdown`      |
+| `/be-right-back` | Short break                     | Banner and the `Volveré pronto` card                                                       |
+| `/goodbye`       | End of stream                   | Banner and `El Stream ha finalizado: / ¡Muchas gracias a todos!`                           |
+| `/testing`       | Development only — never in OBS | Calls `/api/auth/twitch/get-token` and dumps the response                                  |
+
+## Components
+
+| Component              | Role                                                                      |
+| :--------------------- | :------------------------------------------------------------------------ |
+| `Banner`               | Header strip: Hardrack mark plus the Don Web Cloud logo                   |
+| `Cam/Frame`            | Empty framed box where OBS places the camera                              |
+| `Screen/Frame`         | Empty 21:9 framed box for the game or desktop capture                     |
+| `Chat/Frame`           | Empty framed box that sits behind the OBS chat source                     |
+| `Social/Section`       | GitHub (`RageHardrack`) and Twitter (`@dragon_azul93`) handles with icons |
+| `Brand/Title`          | Small brand text, currently unused by the pages                           |
+| `Logo/Hardrack`        | Round gold mark around `public/img/logo.png`                              |
+| `Logo/DonWeb`          | Don Web Cloud logo, light variant                                         |
+| `Logo/DonWebInvertido` | Don Web Cloud logo, inverted variant (the one the banner uses)            |
+
+Components come from Nuxt auto-imports; icons are the `nuxt-icon` `<Icon>` component, with the
+aliases (`github`, `twitter`, `menu`, …) declared in [`app.config.ts`](app.config.ts).
+
+## Server API
+
+Server routes under `server/`:
+
+| Method + route                   | What it does                                                                                                       |
+| :------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| `GET /api/auth/twitch/get-token` | Requests a Twitch app access token (`grant_type=client_credentials`) with the client id and secret.                |
+| `GET /api/chat-bot/init`         | Connects `tmi.js` to the `hardrack` channel and registers a message handler; answers `Bot activado correctamente`. |
+| `GET /api/chat-bot/stop`         | Disconnects the chat client; answers `Bot desactivado correctamente`.                                              |
+
+`server/services/twitchServices.ts` holds the token client and `vendors/tmi.ts` wraps `tmi.js` as a
+class with a single exported `TmiClient` instance (channel `hardrack`). The chat handler only knows
+`!dice`, and its reply is still a placeholder string.
+
+## Environment variables
+
+Set these as names only — values belong in an untracked `.env` (already gitignored) or in the
+runtime environment, never in git:
+
+| Name                   | Used by                          | Purpose                                                   |
+| :--------------------- | :------------------------------- | :-------------------------------------------------------- |
+| `TWITCH_CLIENT_ID`     | `server/services/twitchServices` | Twitch application client id                              |
+| `TWITCH_CLIENT_SECRET` | `server/services/twitchServices` | Twitch application client secret                          |
+| `TWITCH_OAUTH_URL`     | `server/services/twitchServices` | Full URL of the Twitch token endpoint the server posts to |
+
+The OBS scenes render without them; only the Twitch token and chat-bot routes need the three values.
+
+## Commands
 
 ```bash
-npm run build
+bun run dev        # Dev server behind Portless (plain HTTP, port 1355)
+bun run dev:http   # Identical to `dev` — both serve plain HTTP
+bun run build      # Production build into .output/
+bun run generate   # Static prerender of every route into .output/public
+bun run preview    # Serve the built output on port 3000
+bun run format     # Prettier over **/*.{ts,vue,js,json,css}
+bun x prettier --check .   # Verify formatting and import order without writing
 ```
 
-Locally preview production build:
+Ports, in short:
+
+| Situation                  | URL                                          |
+| :------------------------- | :------------------------------------------- |
+| `bun run dev` / `dev:http` | `http://overlay-hardrack-obs.localhost:1355` |
+| Same, without Portless     | `http://localhost:3001` (fallback port)      |
+| Built output / container   | `http://localhost:3000`                      |
+
+`nuxt dev` ignores Portless's `PORT`, so `nuxt.config.ts` sets
+`devServer.port: Number(process.env.PORT) || 3001`: Portless keeps its own assigned port, and a plain
+`bun x nuxt dev` still lands on 3001.
+
+## Formatting
+
+Prettier with the Lascar import ramp: framework/core imports first (`vue`, `pinia`, Nuxt), then
+third-party modules, then internal `~/`, `@/` and relative imports, each group separated by a blank
+line and sorted by length. Configuration lives in [`.prettierrc`](.prettierrc), exclusions in
+[`.prettierignore`](.prettierignore). There is no ESLint step.
+
+## Tech stack
+
+| Layer           | Technology                                                                                                                                                                         |
+| :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | [Nuxt 3.5.2](https://nuxt.com/) (Vue 3, SSR, auto-imports)                                                                                                                         |
+| State           | [Pinia](https://pinia.vuejs.org/) 2.1.3 through `@pinia/nuxt` 0.4.11 — **pinned on purpose**: `@pinia/nuxt` 0.4.11 hardcodes `pinia/dist/pinia.mjs`, which Pinia 4 no longer ships |
+| Styles          | `@nuxtjs/tailwindcss` 6.7.0 with a custom `tailwind.config.js` palette (navy, gold, bone) and neon utilities                                                                       |
+| Icons           | `nuxt-icon` 0.4.1                                                                                                                                                                  |
+| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.3)                                                                                                                                           |
+| Dates           | `dayjs` 1.11.8 (declared; not imported by any source yet)                                                                                                                          |
+| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                               |
+| Local ports     | [Portless](https://portless.org/) `^0.15.6` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                 |
+| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                              |
+| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                           |
+
+## Branching and releases
+
+The project follows GitFlow with two long-lived branches:
+
+| Branch | Role                                                             |
+| :----- | :--------------------------------------------------------------- |
+| `dev`  | Integration. Feature and fix branches start here and merge back. |
+| `main` | Production. It only moves through a merged release PR.           |
+
+- `feat/*` and `fix/*` branch off `dev`; `hotfix/*` branches off `main`, is PR'd into `main` and
+  then merged back into `dev`.
+- Nothing reaches `main` except through a release PR — never push to it directly.
+- Changes are collected in the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). A release
+  moves those entries under `## [X.Y.Z] - YYYY-MM-DD`; no version has been released yet.
+
+## Deployment (Docker Compose)
+
+Two files drive the container setup:
+
+- [`Dockerfile`](Dockerfile): three `oven/bun:1.4.0-alpine` stages — install with
+  `bun install --frozen-lockfile`, build with `bun run build`, then run the Nitro server with
+  `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user.
+- [`docker-compose.yml`](docker-compose.yml): an `app` service that builds that Dockerfile, publishes
+  `3000:3000` and passes `TWITCH_OAUTH_URL`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from the
+  environment; plus an `nginx:stable` service that publishes port 80 and mounts
+  [`nginx/default.conf`](nginx/default.conf), which proxies to `app:3000`.
+
+Build the image on its own:
 
 ```bash
-npm run preview
+docker build -t hardrack-twitch-overlay .
 ```
 
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+> The nginx sidecar is not usable as committed: its config listens on `8081` while Compose publishes
+> port 80, and `$DOMAIN` is never provided. See Known issues.
+
+## Known issues
+
+Found while importing the project into the Lascar workspace; deliberately left unfixed here.
+
+| Issue                       | Detail                                                                                                                                                      |
+| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/hello` returns 500    | `server/api/hello.ts` is an empty file, so the route has no handler.                                                                                        |
+| Missing `compatibilityDate` | Nitro warns on every dev start and build and falls back to `2024-04-03`.                                                                                    |
+| nginx port mismatch         | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                      |
+| Compose file version        | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                      |
+| Placeholder chat command    | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                              |
+| Unused scaffolding          | `dayjs` is a dependency no file imports, `utils/index.ts` is empty, and Pinia is wired with `imports.dirs: ['stores']` while no `stores/` directory exists. |
