@@ -1,7 +1,4 @@
-import type {
-  TwitchGetRefreshTokenResponse,
-  TwitchGetTokenResponse,
-} from '~~/interfaces';
+import type { TwitchGetTokenResponse } from '~~/interfaces';
 
 const { twitchClientId, twitchClientSecret, twitchOAuthUrl } =
   useRuntimeConfig();
@@ -20,18 +17,6 @@ class TwitchServicesClass {
         client_id: this.clientId,
         client_secret: this.clientSecret,
         grant_type: 'client_credentials',
-      },
-    });
-  }
-
-  async getRefreshToken(): Promise<TwitchGetRefreshTokenResponse> {
-    return await $fetch<TwitchGetRefreshTokenResponse>(this.twitchOAuthUrl, {
-      method: 'POST',
-      query: {
-        grant_type: 'refresh_token',
-        refresh_token: '',
-        client_id: this.clientId,
-        client_secret: this.clientSecret,
       },
     });
   }

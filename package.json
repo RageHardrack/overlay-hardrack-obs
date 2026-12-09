@@ -26,9 +26,7 @@
     "vue-tsc": "^3.4.1"
   },
   "dependencies": {
-    "@pinia/nuxt": "1.0.3",
     "dayjs": "1.11.23",
-    "pinia": "4.1.0",
     "tmi.js": "1.8.5"
   }
 }

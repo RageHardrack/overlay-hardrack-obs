@@ -42,14 +42,13 @@ Add each route as its own Browser Source. The `main` layout fills the viewport (
 height grid with `overflow: hidden`), so give the source the resolution of your scene rather than a
 small box — nothing scrolls.
 
-| Route            | Use in OBS                      | What it shows                                                                              |
-| :--------------- | :------------------------------ | :----------------------------------------------------------------------------------------- |
-| `/`              | Full-screen starting scene      | Channel banner plus a full-width, full-height camera frame                                 |
-| `/main-show`     | Main live scene                 | Banner, header camera frame, 21:9 screen frame, chat frame, footer with the social handles |
-| `/countdown`     | Pre-stream countdown            | Banner and a five-minute countdown (`El Stream empieza en:`) driven by `useCountdown`      |
-| `/be-right-back` | Short break                     | Banner and the `Volveré pronto` card                                                       |
-| `/goodbye`       | End of stream                   | Banner and `El Stream ha finalizado: / ¡Muchas gracias a todos!`                           |
-| `/testing`       | Development only — never in OBS | Calls `/api/auth/twitch/get-token` and dumps the response                                  |
+| Route            | Use in OBS                 | What it shows                                                                              |
+| :--------------- | :------------------------- | :----------------------------------------------------------------------------------------- |
+| `/`              | Full-screen starting scene | Channel banner plus a full-width, full-height camera frame                                 |
+| `/main-show`     | Main live scene            | Banner, header camera frame, 21:9 screen frame, chat frame, footer with the social handles |
+| `/countdown`     | Pre-stream countdown       | Banner and a five-minute countdown (`El Stream empieza en:`) driven by `useCountdown`      |
+| `/be-right-back` | Short break                | Banner and the `Volveré pronto` card                                                       |
+| `/goodbye`       | End of stream              | Banner and `El Stream ha finalizado: / ¡Muchas gracias a todos!`                           |
 
 ## Components
 
@@ -60,13 +59,11 @@ small box — nothing scrolls.
 | `Screen/Frame`         | Empty 21:9 framed box for the game or desktop capture                     |
 | `Chat/Frame`           | Empty framed box that sits behind the OBS chat source                     |
 | `Social/Section`       | GitHub (`RageHardrack`) and Twitter (`@dragon_azul93`) handles with icons |
-| `Brand/Title`          | Small brand text, currently unused by the pages                           |
 | `Logo/Hardrack`        | Round gold mark around `public/img/logo.png`                              |
-| `Logo/DonWeb`          | Don Web Cloud logo, light variant                                         |
-| `Logo/DonWebInvertido` | Don Web Cloud logo, inverted variant (the one the banner uses)            |
+| `Logo/DonWebInvertido` | Don Web Cloud logo the banner shows                                       |
 
 Components come from Nuxt auto-imports; icons are the `@nuxt/icon` `<Icon>` component, with the
-aliases (`github`, `twitter`, `menu`, …) declared in
+two aliases the pages use (`github`, `twitter`) declared in
 [`app/app.config.ts`](app/app.config.ts).
 
 ## Project structure
@@ -74,20 +71,20 @@ aliases (`github`, `twitter`, `menu`, …) declared in
 The project uses the Nuxt 4 layout: everything Nuxt renders lives under `app/` (the `srcDir`), while
 server code and static assets stay at the root.
 
-| Path                | Holds                                                                                                    |
-| :------------------ | :------------------------------------------------------------------------------------------------------- |
-| `app/app.vue`       | Root component: `NuxtLayout` + `NuxtPage`                                                                |
-| `app/app.config.ts` | Icon aliases and default icon size                                                                       |
-| `app/assets/css`    | `tailwind.css`: the Tailwind import, the `@theme` palette and the neon utilities                         |
-| `app/components`    | `Banner`, `Cam/Frame`, `Screen/Frame`, `Chat/Frame`, `Social/Section`, `Brand/Title` and the three logos |
-| `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                 |
-| `app/layouts`       | `default` and the full-viewport `main` grid                                                              |
-| `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`, `testing`)        |
-| `server/`           | Nitro routes (`api/`) and the Twitch token service                                                       |
-| `interfaces/`       | TypeScript types shared with the server code                                                             |
-| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                             |
-| `public/`           | Favicon and the logo images the pages reference                                                          |
-| `nuxt.config.ts`    | Modules (`@nuxt/icon`, `@pinia/nuxt`), the Tailwind Vite plugin, `compatibilityDate`, runtime config     |
+| Path                | Holds                                                                                                                      |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------------- |
+| `app/app.vue`       | Root component: `NuxtLayout` + `NuxtPage`                                                                                  |
+| `app/app.config.ts` | The two icon aliases and the default icon size                                                                             |
+| `app/assets/css`    | `tailwind.css`: the Tailwind import, the `@theme` palette and the neon utilities                                           |
+| `app/components`    | `Banner`, `Cam/Frame`, `Screen/Frame`, `Chat/Frame`, `Social/Section` and the `Logo/Hardrack`/`Logo/DonWebInvertido` marks |
+| `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                                   |
+| `app/layouts`       | `default` and the full-viewport `main` grid                                                                                |
+| `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`)                                     |
+| `server/`           | Nitro routes (`api/`) and the Twitch token service                                                                         |
+| `interfaces/`       | TypeScript types shared with the server code                                                                               |
+| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                                               |
+| `public/`           | Favicon and the logo images the pages reference                                                                            |
+| `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `compatibilityDate`, runtime config                                      |
 
 `~` and `@` point at `app/`, so `~/assets/css/tailwind.css` resolves to `app/assets/css/tailwind.css`.
 `~~` and `@@` point at the project root, which is how `server/` reaches `interfaces/` and `vendors/`.
@@ -109,6 +106,9 @@ Server routes under `server/`:
 `server/services/twitchServices.ts` holds the token client and `vendors/tmi.ts` wraps `tmi.js` as a
 class with a single exported `TmiClient` instance (channel `hardrack`). The chat handler only knows
 `!dice`, and its reply is still a placeholder string.
+
+Without the three `TWITCH_*` variables below, `get-token` answers 500 (`No response from Twitch`);
+nothing in the OBS scenes depends on it.
 
 ## Environment variables
 
@@ -163,11 +163,10 @@ ESLint step.
 | Layer           | Technology                                                                                                                                                                          |
 | :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                   |
-| State           | [Pinia](https://pinia.vuejs.org/) 4.1.0 through `@pinia/nuxt` 1.0.3 (no pin, no store defined yet)                                                                                  |
 | Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the palette and the neon utilities live in `app/assets/css/tailwind.css` as an `@theme` block         |
-| Icons           | `@nuxt/icon` 2.6.5 (Iconify, `mdi:` and `fa:` aliases in `app/app.config.ts`)                                                                                                       |
+| Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                             |
 | Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                            |
-| Dates           | `dayjs` 1.11.23 (declared; not imported by any source yet)                                                                                                                          |
+| Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                              |
 | Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports |
 | Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                |
 | Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                  |
@@ -214,11 +213,10 @@ docker build -t hardrack-twitch-overlay .
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                    | Detail                                                                                                                                                |
-| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/hello` returns 500 | `server/api/hello.ts` is an empty file, so the route has no handler.                                                                                  |
-| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                |
-| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                |
-| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                        |
-| Dev-only error overlay   | Without Twitch credentials `/api/auth/twitch/get-token` fails, so `/testing` shows Nuxt's dev error overlay — that page never reaches OBS.            |
-| Unused scaffolding       | `dayjs` is a dependency no file imports, `app/utils/index.ts` is empty, and `@pinia/nuxt` registers its default `stores/` directory, which is absent. |
+| Issue                    | Detail                                                                                                                                 |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                 |
+| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                 |
+| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                         |
+| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the fallback font. |
+| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                          |

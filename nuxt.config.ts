@@ -6,7 +6,7 @@ export default defineNuxtConfig({
 
   devtools: { enabled: false },
 
-  modules: ['@nuxt/icon', '@pinia/nuxt'],
+  modules: ['@nuxt/icon'],
 
   css: ['~/assets/css/tailwind.css'],
 

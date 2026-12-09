@@ -91,3 +91,23 @@ All notable changes to this project are documented in this file. The format foll
 - The `pinia.autoImports` and `imports.dirs: ['stores']` options, superseded by the `@pinia/nuxt` 1
   defaults.
 - `pnpm-lock.yaml`, `.npmrc` and `.nvmrc`, replaced by `bun.lock` and the `packageManager` field.
+- **`server/api/hello.ts`**: the file was empty, so the route it created answered 500. `/api/hello`
+  no longer exists (404), and the README no longer lists it as a known issue.
+- **Pinia**: `@pinia/nuxt` 1.0.3 and `pinia` 4.1.0 leave `package.json`, `nuxt.config.ts` lists only
+  `@nuxt/icon`, and `bun.lock` drops both packages. No store, `defineStore` or `useStore` existed, so
+  the module only registered an empty `stores/` directory. This supersedes the `pinia` pin and the
+  `pinia.autoImports`/`imports.dirs` notes above, which described a module that is now gone.
+- **`/testing` page**: `app/pages/testing/index.vue` (from the 2023 “Cambios” commit) was the only
+  thing that called `/api/auth/twitch/get-token`; it printed the raw response, no OBS scene or link
+  pointed at it, and without credentials it rendered Nuxt's dev error overlay. The API route itself
+  stays.
+- **Unused components**: `app/components/Brand/Title.vue` (never rendered) and
+  `app/components/Logo/DonWeb.vue` together with its `public/img/logo-donweb-cloud.png` light logo —
+  the banner uses the inverted variant through `Logo/DonWebInvertido`.
+- **Unused assets and scaffolding**: `app/assets/fonts/Metalick.ttf` (no `@font-face` declares the
+  family, so the browser never loaded it), the empty `app/utils/index.ts` and the tracked
+  `public/img/.DS_Store`. The two empty directories (`app/assets/fonts`, `app/utils`) went with them.
+- **Unused icon aliases**: `instagram`, `linkedIn`, `linkedIn-solid`, `menu` and `cross` leave
+  `app/app.config.ts`; only `github` and `twitter` were rendered by `<Icon>`.
+- **`TwitchServices.getRefreshToken`** and its `TwitchGetRefreshTokenResponse` interface: no route
+  called them, and the request passed an empty `refresh_token`, so it could never succeed.
