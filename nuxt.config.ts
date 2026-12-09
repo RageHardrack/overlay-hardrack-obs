@@ -24,9 +24,14 @@ export default defineNuxtConfig({
     },
   },
 
+  // Empty defaults on purpose: these values are read at RUNTIME, so a build
+  // without secrets (CI, GHCR image) still picks them up from NUXT_* env vars.
+  // NUXT_TWITCH_CLIENT_ID, NUXT_TWITCH_CLIENT_SECRET, NUXT_TWITCH_OAUTH_URL and
+  // NUXT_OVERLAY_API_KEY override the keys below.
   runtimeConfig: {
-    twitchClientId: process.env.TWITCH_CLIENT_ID,
-    twitchClientSecret: process.env.TWITCH_CLIENT_SECRET,
-    twitchOAuthUrl: process.env.TWITCH_OAUTH_URL,
+    twitchClientId: '',
+    twitchClientSecret: '',
+    twitchOAuthUrl: '',
+    overlayApiKey: '',
   },
 });

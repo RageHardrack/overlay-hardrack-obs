@@ -80,9 +80,10 @@ server code and static assets stay at the root.
 | `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                                   |
 | `app/layouts`       | The full-viewport `main` grid every page uses                                                                              |
 | `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`)                                     |
-| `server/`           | Nitro routes (`api/`) and the Twitch token service                                                                         |
+| `server/`           | Nitro routes (`api/`), the API key guard (`middleware/`) and its pure helpers (`utils/apiKey.ts`)                          |
 | `interfaces/`       | TypeScript types shared with the server code                                                                               |
 | `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                                               |
+| `tests/`            | `bun test` suite: unit tests for the API key helpers plus HTTP checks against a built `.output/`                           |
 | `public/`           | Favicon and the logo images the pages reference                                                                            |
 | `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `compatibilityDate`, runtime config                                      |
 
@@ -107,21 +108,67 @@ Server routes under `server/`:
 class with a single exported `TmiClient` instance (channel `hardrack`). The chat handler only knows
 `!dice`, and its reply is still a placeholder string.
 
-Without the three `TWITCH_*` variables below, `get-token` answers 500 (`No response from Twitch`);
-nothing in the OBS scenes depends on it.
+Without the three `NUXT_TWITCH_*` variables below, `get-token` answers 500 (empty URL and empty
+credentials); nothing in the OBS scenes depends on it.
+
+### The API is closed by default
+
+The overlay is publicly reachable, so **every route under `/api/` requires a shared secret**
+(`NUXT_OVERLAY_API_KEY`). The OBS pages stay public — only `/api/*` is checked, so no Browser Source
+needs a key.
+
+`server/middleware/api-key-guard.ts` runs before every request, lets non `/api/` paths through, and
+compares the key the caller sent with the configured one through `crypto.timingSafeEqual` on
+equal-length byte buffers (`server/utils/apiKey.ts`). The key is accepted in three carriers, in this
+order of precedence:
+
+| Where                          | How                                      |
+| :----------------------------- | :--------------------------------------- |
+| `x-overlay-key` header         | `curl -H "x-overlay-key: $KEY" …`        |
+| `Authorization: Bearer` header | `curl -H "Authorization: Bearer $KEY" …` |
+| `key` query parameter          | `curl "…/api/chat-bot/stop?key=$KEY"`    |
+
+```bash
+# Start the chat bot, then stop it again (key in a variable, never in git)
+curl -H "x-overlay-key: $NUXT_OVERLAY_API_KEY" https://overlay.dragon-azul.dev/api/chat-bot/init
+curl -H "x-overlay-key: $NUXT_OVERLAY_API_KEY" https://overlay.dragon-azul.dev/api/chat-bot/stop
+```
+
+| Situation                                  | Status | Answer                                                      |
+| :----------------------------------------- | :----- | :---------------------------------------------------------- |
+| Key missing, wrong, or of the wrong length | `401`  | `Unauthorized` and a message naming the three key carriers  |
+| `NUXT_OVERLAY_API_KEY` not set at runtime  | `503`  | `Service Unavailable`: the API fails closed instead of open |
+| Key correct                                | route  | The route's usual JSON                                      |
+
+The guard never logs the key and never echoes it back. Prefer the header over `?key=`: a key in a
+URL also lands in browser history, proxy logs and referrers. Reach the API over HTTPS only.
 
 ## Environment variables
 
 Set these as names only — values belong in an untracked `.env` (already gitignored) or in the
 runtime environment, never in git:
 
-| Name                   | Used by                          | Purpose                                                   |
-| :--------------------- | :------------------------------- | :-------------------------------------------------------- |
-| `TWITCH_CLIENT_ID`     | `server/services/twitchServices` | Twitch application client id                              |
-| `TWITCH_CLIENT_SECRET` | `server/services/twitchServices` | Twitch application client secret                          |
-| `TWITCH_OAUTH_URL`     | `server/services/twitchServices` | Full URL of the Twitch token endpoint the server posts to |
+| Name                        | Used by                           | Purpose                                                   |
+| :-------------------------- | :-------------------------------- | :-------------------------------------------------------- |
+| `NUXT_OVERLAY_API_KEY`      | `server/middleware/api-key-guard` | Shared secret every `/api/*` route requires               |
+| `NUXT_TWITCH_CLIENT_ID`     | `server/services/twitchServices`  | Twitch application client id                              |
+| `NUXT_TWITCH_CLIENT_SECRET` | `server/services/twitchServices`  | Twitch application client secret                          |
+| `NUXT_TWITCH_OAUTH_URL`     | `server/services/twitchServices`  | Full URL of the Twitch token endpoint the server posts to |
 
-The OBS scenes render without them; only the Twitch token and chat-bot routes need the three values.
+The `NUXT_` prefix is Nuxt's runtime-config override convention: `NUXT_TWITCH_CLIENT_ID` fills
+`runtimeConfig.twitchClientId`, `NUXT_OVERLAY_API_KEY` fills `runtimeConfig.overlayApiKey`, and so
+on. Only keys declared in `nuxt.config.ts` can be overridden.
+
+`nuxt.config.ts` declares all four with an **empty default** on purpose. The values are read when
+the server starts, not when the bundle is built, which is what the CI-built GHCR image needs: it is
+built without secrets and receives them from the deployment environment. Reading
+`process.env.TWITCH_*` in `nuxt.config.ts` inlined whatever the build machine happened to have, so
+the shipped image carried empty (or wrong) credentials. The bare `TWITCH_CLIENT_ID`,
+`TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL` and `OVERLAY_API_KEY` spellings are **not** read any
+more — use the `NUXT_` names, or nothing is configured.
+
+The OBS scenes render without any of these. The Twitch routes need the three Twitch values; every
+`/api/*` route needs `NUXT_OVERLAY_API_KEY` and answers 503 without it.
 
 ## Commands
 
@@ -129,6 +176,7 @@ The OBS scenes render without them; only the Twitch token and chat-bot routes ne
 bun run dev        # Dev server behind Portless (plain HTTP, port 1355)
 bun run dev:http   # Identical to `dev` — both serve plain HTTP
 bun run build      # Production build into .output/
+bun test           # Unit tests for the API key helpers + HTTP checks against .output/
 bun run generate   # Static prerender of every route into .output/public
 bun run preview    # Serve the built output on port 3000
 bun x nuxi typecheck       # Vue + TypeScript check over the whole project
@@ -148,6 +196,18 @@ Nuxt 4 already honours the `PORT` that Portless assigns, so the dev server lands
 port without help. `nuxt.config.ts` still sets `devServer.port: Number(process.env.PORT) || 3001`,
 which now only pins the fallback: a bare `bun x nuxt dev` (no Portless, no `PORT`) serves on 3001
 instead of Nuxt's default 3000.
+
+## Tests
+
+`bun test` runs two suites with Bun's built-in runner, no extra dependency:
+
+| File                         | What it checks                                                                                                                                                                                                                                                                   |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/api-key.unit.test.ts` | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                         |
+| `tests/api-key.http.test.ts` | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, and 503 when `NUXT_OVERLAY_API_KEY` is empty. Skips when `.output/` is missing — run `bun run build` first. |
+
+The HTTP suite never sends a valid key to `/api/chat-bot/init` and blanks every `NUXT_TWITCH_*`
+variable before spawning, so a test run cannot touch Twitch or a real deployment.
 
 ## Formatting
 
@@ -200,6 +260,12 @@ Two files drive the container setup:
   environment; plus an `nginx:stable` service that publishes port 80 and mounts
   [`nginx/default.conf`](nginx/default.conf), which proxies to `app:3000`.
 
+> Compose does not run the current app correctly yet: it still forwards the bare `TWITCH_*` names,
+> which `runtimeConfig` no longer reads, and it forwards no `NUXT_OVERLAY_API_KEY`, so the container
+> starts with empty Twitch values and the API answers 503. The four variables it must pass are
+> `NUXT_TWITCH_OAUTH_URL`, `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET` and
+> `NUXT_OVERLAY_API_KEY`. See Known issues.
+
 Build the image on its own:
 
 ```bash
@@ -213,10 +279,11 @@ docker build -t hardrack-twitch-overlay .
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                    | Detail                                                                                                                                                                                                                                                  |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                                                                                                                  |
-| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                                                                                                                  |
-| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                          |
-| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title. |
-| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                           |
+| Issue                    | Detail                                                                                                                                                                                                                                                                                                                                                 |
+| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                                                                                                                                                                                                                 |
+| Compose env names        | `docker-compose.yml` still forwards `TWITCH_OAUTH_URL`, `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` and no API key. The app reads `NUXT_TWITCH_OAUTH_URL`, `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET` and `NUXT_OVERLAY_API_KEY` (see Environment variables); with the current file the container runs with empty values and a closed API. |
+| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                                                                                                                                                                                                                 |
+| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                                                                                                                         |
+| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title.                                                                                                |
+| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                                                                                                                          |

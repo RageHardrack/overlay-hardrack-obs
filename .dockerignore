@@ -5,6 +5,7 @@ node_modules
 .cache
 .output
 dist
+tests
 .git
 .gitignore
 .env

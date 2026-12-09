@@ -6,6 +6,25 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **API key guard on every `/api/*` route**: the overlay is publicly reachable, so
+  `server/middleware/api-key-guard.ts` now requires a shared secret (`NUXT_OVERLAY_API_KEY`) on
+  `/api/chat-bot/init`, `/api/chat-bot/stop` and `/api/auth/twitch/get-token` — before this, anyone
+  on the internet could start or stop the Twitch chat bot. The key is read from the `x-overlay-key`
+  header, from `Authorization: Bearer <key>`, or from the `key` query parameter, in that order, and
+  compared with `crypto.timingSafeEqual` over equal-length buffers, so a wrong key of the wrong
+  length is rejected without a byte-by-byte comparison. A missing or wrong key answers `401` and
+  echoes nothing back; an empty configured key answers `503`, so an unconfigured deployment fails
+  closed instead of open. Only `/api/*` is guarded — every OBS page stays public, so no Browser
+  Source needs a key. `server/utils/apiKey.ts` holds the pure helpers (extraction, comparison, path
+  scope) and never logs the key.
+- **test runner**: `bun test` with a `test` script and no new dependency. `tests/api-key.unit.test.ts`
+  covers the helpers (header, Bearer, query, precedence, blank and non-string values, wrong key,
+  wrong length, empty configured key, `/api` versus `/apix` path scope) and
+  `tests/api-key.http.test.ts` spawns `node .output/server/index.mjs` on a free port to assert the
+  real status codes (200 for the OBS pages, 401 without a key and with a wrong one, 200 with the
+  header/Bearer/`?key=`, 503 with no configured key). The HTTP suite skips itself when `.output/` is
+  absent and blanks every `NUXT_TWITCH_*` variable, so it never reaches Twitch. `tests/` is added to
+  `.dockerignore`, so no test file enters the image build context.
 - **portless**: local development now runs behind Portless on the unprivileged port 1355 over plain
   HTTP (`PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev`). `dev` and `dev:http` are
   identical, `portless` is a dev dependency and `portless.json` names the app
@@ -128,3 +147,15 @@ All notable changes to this project are documented in this file. The format foll
   and all five OBS routes still answer 200.
 - **Empty `<script setup lang="ts">` block** in `app/components/Cam/Frame.vue`, which declared
   nothing.
+
+### Fixed
+
+- **runtime config read at build time**: `nuxt.config.ts` filled `runtimeConfig.twitchClientId`,
+  `twitchClientSecret` and `twitchOAuthUrl` from `process.env.TWITCH_*`, which Nuxt inlines while
+  building. The GHCR image is built in CI without secrets, so every deployment shipped empty Twitch
+  values no matter what the container was given. All four keys — the three Twitch ones and the new
+  `overlayApiKey` — now default to `''`, and Nuxt's runtime override convention fills them from
+  `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`, `NUXT_TWITCH_OAUTH_URL` and
+  `NUXT_OVERLAY_API_KEY` when the server starts. The bare `TWITCH_*` spellings are no longer read;
+  the README documents the new names. `docker-compose.yml` still forwards the old ones and is
+  updated with the Lascar deployment work.

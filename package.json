@@ -9,6 +9,7 @@
     "dev:http": "PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
+    "test": "bun test",
     "postinstall": "nuxt prepare",
     "format": "prettier --write \"**/*.{ts,vue,js,json,css,md,yml,yaml}\""
   },
