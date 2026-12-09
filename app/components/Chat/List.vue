@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { emoteUrl } from '~/utils/stream/emotes';
+import { authorColor } from '~/utils/stream/colors';
 import type { ChatLine, ChatPart, ChatViewOptions } from '~/utils/stream/types';
 
 const PLATFORM_LABELS: Readonly<Record<ChatLine['platform'], string>> = {
@@ -13,12 +14,6 @@ const PLATFORM_LABELS: Readonly<Record<ChatLine['platform'], string>> = {
  * Browser Source size: the CDN path embeds the scale, not the viewport.
  */
 const EMOTE_SCALE = 1;
-
-/**
- * A platform colour is untrusted text arriving from the feed, so only a hex
- * literal is allowed into the `--author-color` custom property.
- */
-const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 
 const props = defineProps<{
   lines: readonly ChatLine[];
@@ -57,23 +52,24 @@ function partView(line: ChatLine, part: ChatPart, key: string): PartView {
 }
 
 const views = computed<readonly LineView[]>(() =>
-  props.lines.slice(-props.options.maxLines).map((line, lineIndex) => ({
-    key: line.key,
-    platformLabel: props.options.platformBadge
-      ? PLATFORM_LABELS[line.platform]
-      : null,
-    author: line.continuation ? null : line.author.displayName,
-    authorStyle:
-      props.options.authorColor &&
-      line.author.color !== null &&
-      HEX_COLOR.test(line.author.color)
-        ? { '--author-color': line.author.color }
-        : undefined,
-    highlight: line.highlight,
-    parts: line.parts.map((part, index) =>
-      partView(line, part, `${lineIndex}:${index}`),
-    ),
-  })),
+  props.lines.slice(-props.options.maxLines).map((line, lineIndex) => {
+    const colour = props.options.authorColor
+      ? authorColor(line.author.color)
+      : null;
+
+    return {
+      key: line.key,
+      platformLabel: props.options.platformBadge
+        ? PLATFORM_LABELS[line.platform]
+        : null,
+      author: line.continuation ? null : line.author.displayName,
+      authorStyle: colour === null ? undefined : { '--author-color': colour },
+      highlight: line.highlight,
+      parts: line.parts.map((part, index) =>
+        partView(line, part, `${lineIndex}:${index}`),
+      ),
+    };
+  }),
 );
 </script>
 

@@ -69,7 +69,7 @@ All notable changes to this project are documented in this file. The format foll
 - **`scripts/fake-feed.ts`**: a dependency-free local fake of Guilliman's feed (chat with emotes, a
   sub alert every 12 s, heartbeats, the `status` frame) so the overlay can be developed and reviewed
   before the API ships. Development only, excluded from the image.
-- **stream tests**: `bun test` grows to 164 tests in 15 files — chat buffer, alert queue, emotes, the
+- **stream tests**: `bun test` grows to 170 tests in 15 files — chat buffer, alert queue, emotes, the
   feed client driven by a fake `EventSource` and a fake clock, and an HTTP suite that runs the built
   server against a `node:http` fake upstream (frames forwarded byte for byte, `Last-Event-ID`
   forwarding, `?token=` never echoed, the abort on client disconnect, the `503` mapping and the
@@ -149,6 +149,30 @@ All notable changes to this project are documented in this file. The format foll
   to a backend, and the token it sends never reaches the browser.
 - **`server/middleware/api-key-guard.ts`** as a guard: the shared key concept is gone, and the URL
   hygiene it existed for (`stripTokenQuery`) lives in the feed proxy.
+
+### Fixed
+
+- **a hung upstream was not released when the client left first**: the feed proxy registered its
+  abort on `res.on('close')` only _after_ `await fetch(...)` resolved, so a browser that disconnected
+  while Guilliman had not answered yet left the upstream socket open and Guilliman holding a feed
+  slot. The listener is now registered before the fetch (and the aborted-fetch branch answers `499`
+  without logging it as a feed failure), pinned by a test that hangs the fake upstream and
+  disconnects the client.
+- **only valid CSS hex colours reach the chat author name**: the chat list accepted any hex-length
+  string with a `#`, so `#fffff` or an embedded newline could reach the `--author-color` custom
+  property. `authorColor` in `app/utils/stream/colors.ts` accepts exactly `#RGB`, `#RGBA`, `#RRGGBB`
+  or `#RRGGBBAA` and answers `null` otherwise, with the author name falling back to the content
+  colour.
+- **a `?token=` value could surface in a 404 body**: Nitro and Nuxt build their not-found message from
+  the request URL, and h3 captures that URL before any middleware runs, so the previous hygiene pass
+  could not reach it. `server/middleware/hide-token-query.ts` now runs for every request: the feed
+  proxy continues with the token stripped, and any other URL that arrives with a `token` parameter is
+  redirected (`302`) to its clean form, so no error body, log line or `Location` can carry the value.
+- **flaky HTTP suites**: `reservePort()` bound an ephemeral port, released it and handed it to the
+  spawned server, so a parallel run could take it in between. Both HTTP suites now spawn with
+  `PORT=0` and read the port Nitro prints (`tests/support/overlay-server.ts`), the shared feed
+  harness lives in `tests/support/feed-harness.ts`, and the verifier's reducer probes are kept as
+  `tests/stream-reducers.regression.unit.test.ts`.
 
 ## [0.1.0] - 2026-12-09
 

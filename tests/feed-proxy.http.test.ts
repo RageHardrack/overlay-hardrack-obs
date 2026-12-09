@@ -1,19 +1,16 @@
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { createServer, request as httpRequest } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 import { parseFrame } from '../app/utils/stream/feed-client';
+import type { OverlayServer } from './support/overlay-server';
+import { hasBuild, startOverlayServer } from './support/overlay-server';
+import type { FakeUpstream, StreamResponse } from './support/feed-harness';
+import {
+  fireAndForget,
+  startUpstream,
+  streamRequest,
+} from './support/feed-harness';
 import {
   readLastEventId,
   stripTokenQuery,
@@ -23,16 +20,9 @@ import {
 /**
  * The proxy is the only place the feed token exists: it sends the token
  * upstream, forwards `Last-Event-ID`, never echoes either back, and fails closed
- * with a fixed body when the feed is not configured. The HTTP half replaces the
- * deleted API-key harness (spec, Test strategy).
- *
- * The streaming assertions use `node:http` as the client: Bun's `fetch` resolves
- * only when a response body completes, which an SSE stream never does.
+ * with a fixed body when the feed is not configured.
  */
-const OUTPUT_ENTRY = '.output/server/index.mjs';
-const hasBuild = existsSync(OUTPUT_ENTRY);
-const START_TIMEOUT_MS = 45_000;
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 30_000;
 const TOKEN = 'ovft_test_token_value';
 
 const CHAT_FRAME =
@@ -107,6 +97,10 @@ describe('readLastEventId', () => {
   test('drops an absurdly long id', () => {
     expect(readLastEventId(`${'a'.repeat(200)}-1`)).toBeNull();
   });
+
+  test('drops a header-injection attempt', () => {
+    expect(readLastEventId('epoch-1\r\nInjected: yes')).toBeNull();
+  });
 });
 
 describe('upstreamHeaders', () => {
@@ -126,245 +120,14 @@ describe('upstreamHeaders', () => {
   });
 });
 
-interface FakeUpstream {
-  readonly origin: string;
-  readonly seen: Array<{ url: string; headers: Record<string, string> }>;
-  readonly closed: () => number;
-  emit(frame: string): void;
-  failNext(status: number): void;
-  stop(): void;
-}
-
-/**
- * A `node:http` fake of Guilliman's feed. It is deliberately not a `Bun.serve`
- * stream: Bun closes a `ReadableStream` response that has not produced a chunk
- * yet, so an idle fake cannot stand in for a feed with a long silence.
- */
-async function startUpstream(): Promise<FakeUpstream> {
-  const seen: FakeUpstream['seen'] = [];
-  const clients = new Set<ServerResponse>();
-  let closed = 0;
-  let nextFailure: number | null = null;
-
-  const server = createServer((request, response) => {
-    seen.push({
-      url: request.url ?? '',
-      headers: Object.fromEntries(
-        Object.entries(request.headers).map(([name, value]) => [
-          name,
-          String(value),
-        ]),
-      ),
-    });
-
-    if (nextFailure !== null) {
-      const status = nextFailure;
-      nextFailure = null;
-      response.writeHead(status, { 'content-type': 'text/plain' });
-      response.end('upstream secret body ovft_upstream_leak');
-      return;
-    }
-
-    response.writeHead(200, {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-store',
-      connection: 'keep-alive',
-    });
-    response.flushHeaders();
-    clients.add(response);
-
-    const release = () => {
-      if (!clients.delete(response)) return;
-      closed += 1;
-    };
-    request.on('close', release);
-    response.on('close', release);
-  });
-
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address() as AddressInfo;
-
-  return {
-    origin: `http://127.0.0.1:${address.port}`,
-    seen,
-    closed: () => closed,
-    emit(frame) {
-      for (const client of clients) client.write(frame);
-    },
-    failNext(status) {
-      nextFailure = status;
-    },
-    stop() {
-      server.closeAllConnections();
-      server.close();
-    },
-  };
-}
-
-interface StreamResponse {
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  text(): string;
-  readUntil(needle: string, timeoutMs?: number): Promise<string>;
-  abort(): void;
-}
-
-/** An SSE client built on `node:http`, so bytes are read as they arrive. */
-function streamRequest(url: string): Promise<StreamResponse> {
-  return new Promise((resolve, reject) => {
-    const request = httpRequest(url, { method: 'GET' }, (response) => {
-      const chunks: Buffer[] = [];
-      let finished = false;
-
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => {
-        finished = true;
-      });
-      response.on('error', () => {
-        finished = true;
-      });
-
-      const text = () => Buffer.concat(chunks).toString('utf8');
-
-      resolve({
-        status: response.statusCode ?? 0,
-        headers: Object.fromEntries(
-          Object.entries(response.headers).map(([name, value]) => [
-            name,
-            Array.isArray(value) ? value.join(', ') : String(value),
-          ]),
-        ),
-        text,
-        async readUntil(needle: string, timeoutMs = 4_000) {
-          const deadline = Date.now() + timeoutMs;
-
-          while (Date.now() < deadline) {
-            if (text().includes(needle) || finished) break;
-            await Bun.sleep(20);
-          }
-
-          return text();
-        },
-        abort() {
-          request.destroy();
-          response.destroy();
-        },
-      });
-    });
-
-    request.on('error', reject);
-    request.end();
-  });
-}
-
-interface RunningServer {
-  readonly origin: string;
-  readonly stderr: () => string;
-  stop(): Promise<void>;
-}
-
-async function reservePort(): Promise<number> {
-  const probe = Bun.serve({
-    port: 0,
-    fetch: () => new Response(null, { status: 204 }),
-  });
-  const port = probe.port;
-  await probe.stop(true);
-  return port;
-}
-
-function cleanEnv(overrides: Record<string, string>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[name] = value;
-  }
-
-  // A developer machine must never reach a real feed or a real deployment.
-  env.NUXT_GUILLIMAN_FEED_URL = '';
-  env.NUXT_GUILLIMAN_FEED_TOKEN = '';
-
-  return { ...env, ...overrides };
-}
-
-async function startServer(
-  overrides: Record<string, string>,
-): Promise<RunningServer> {
-  const port = await reservePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const dir = mkdtempSync(join(tmpdir(), 'overlay-feed-test-'));
-  const stderrPath = join(dir, 'stderr.log');
-  const child = Bun.spawn(['node', OUTPUT_ENTRY], {
-    env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', ...overrides }),
-    stdout: 'ignore',
-    stderr: Bun.file(stderrPath),
-  });
-
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  let lastError = 'server never answered';
-
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`server exited with code ${child.exitCode}`);
-    }
-    try {
-      const response = await fetch(`${origin}/scenes/just-chatting/default`);
-      if (response.status === 200) {
-        return {
-          origin,
-          stderr: () => {
-            try {
-              return readFileSync(stderrPath, 'utf8');
-            } catch {
-              return '';
-            }
-          },
-          stop: async () => {
-            child.kill();
-            await child.exited;
-            rmSync(dir, { recursive: true, force: true });
-          },
-        };
-      }
-      lastError = `scene route answered ${response.status}`;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-    }
-    await Bun.sleep(100);
-  }
-
-  child.kill();
-  await child.exited;
-  throw new Error(`server did not start on ${origin}: ${lastError}`);
-}
-
-/** Every text asset the browser can download from `.output/public`. */
-function walk(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-
-    return entry.isDirectory() ? walk(path) : [path];
-  });
-}
-
-function publicBundle(): string {
-  const root = join('.output', 'public');
-  if (!existsSync(root)) return '';
-
-  return walk(root)
-    .filter((file) => /\.(js|mjs|css|html|json|txt)$/.test(file))
-    .map((file) => readFileSync(file, 'utf8'))
-    .join('\n');
-}
-
-const servers: RunningServer[] = [];
+const servers: OverlayServer[] = [];
 const upstreams: FakeUpstream[] = [];
 const streams: StreamResponse[] = [];
 
 async function serve(
   overrides: Record<string, string> = {},
-): Promise<RunningServer> {
-  const server = await startServer(overrides);
+): Promise<OverlayServer> {
+  const server = await startOverlayServer(overrides);
   servers.push(server);
   return server;
 }
@@ -379,6 +142,14 @@ async function openStream(url: string): Promise<StreamResponse> {
   const stream = await streamRequest(url);
   streams.push(stream);
   return stream;
+}
+
+/** The two env values that point the proxy at a fake upstream. */
+function feedEnv(upstream: FakeUpstream): Record<string, string> {
+  return {
+    NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
+    NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
+  };
 }
 
 afterAll(async () => {
@@ -416,10 +187,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const stream = await openStream(`${server.origin}/api/stream/feed`);
       upstream.emit(CHAT_FRAME);
@@ -431,6 +199,9 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
       );
       expect(stream.headers['cache-control']).toBe('no-store, no-transform');
       expect(stream.headers['x-accel-buffering']).toBe('no');
+      // A comment frame opens the stream before the first upstream byte, so an
+      // `EventSource` does not sit in `connecting` until Guilliman's first frame.
+      expect(text).toStartWith(': open\n\n');
       expect(text).toInclude(CHAT_FRAME.trim());
       expect(parseFrame(text)?.event).toBe('chat');
 
@@ -447,10 +218,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const stream = await openStream(`${server.origin}/api/stream/feed`);
       upstream.emit(CHAT_FRAME);
@@ -468,10 +236,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       await openStream(`${server.origin}/api/stream/feed?lastEventId=epoch-42`);
       await openStream(
@@ -493,10 +258,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const stream = await openStream(
         `${server.origin}/api/stream/feed?token=ovft_leaked_in_url`,
@@ -515,10 +277,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     async () => {
       const upstream = await serveUpstream();
       upstream.failNext(401);
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const response = await fetch(`${server.origin}/api/stream/feed`);
       const body = await response.text();
@@ -537,10 +296,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const stream = await openStream(`${server.origin}/api/stream/feed`);
       upstream.emit(CHAT_FRAME);
@@ -557,10 +313,31 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
   );
 
   test(
+    'releases the upstream when the client disconnects before the upstream responds',
+    { timeout: TIMEOUT_MS },
+    async () => {
+      const upstream = await serveUpstream();
+      upstream.hangNext();
+      const server = await serve(feedEnv(upstream));
+
+      // The proxy is still awaiting the upstream fetch and has written no headers.
+      const client = fireAndForget(`${server.origin}/api/stream/feed`);
+      await Bun.sleep(500);
+      client.destroy();
+
+      const deadline = Date.now() + 5_000;
+      while (upstream.closed() === 0 && Date.now() < deadline)
+        await Bun.sleep(50);
+
+      expect(upstream.closed()).toBeGreaterThan(0);
+    },
+  );
+
+  test(
     'answers 404 on the retired Twitch and chat-bot routes (O3.7)',
     { timeout: TIMEOUT_MS },
     async () => {
-      const server = await serve({});
+      const server = await serve();
 
       for (const path of [
         '/api/auth/twitch/get-token',
@@ -581,10 +358,7 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     { timeout: TIMEOUT_MS },
     async () => {
       const upstream = await serveUpstream();
-      const server = await serve({
-        NUXT_GUILLIMAN_FEED_URL: `${upstream.origin}/api/v1/streaming/feed`,
-        NUXT_GUILLIMAN_FEED_TOKEN: TOKEN,
-      });
+      const server = await serve(feedEnv(upstream));
 
       const html = await (
         await fetch(`${server.origin}/scenes/just-chatting/default`)
@@ -598,3 +372,22 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
     },
   );
 });
+
+/** Every text asset the browser can download from `.output/public`. */
+function publicBundle(): string {
+  const root = join('.output', 'public');
+  if (!existsSync(root)) return '';
+
+  return walk(root)
+    .filter((file) => /\.(js|mjs|css|html|json|txt)$/.test(file))
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n');
+}
+
+function walk(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+
+    return entry.isDirectory() ? walk(path) : [path];
+  });
+}

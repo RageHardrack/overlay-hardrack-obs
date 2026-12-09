@@ -78,6 +78,20 @@ export default defineEventHandler(async (event) => {
   const lastEventId = readLastEventId(getQuery(event).lastEventId);
   const controller = new AbortController();
 
+  // Registered BEFORE the fetch: a browser that leaves while Guilliman is still
+  // thinking must release the upstream socket too, and registering this after
+  // `await fetch` would leave a hung upstream attached to a client that no longer
+  // exists.
+  //
+  // It listens on the RESPONSE, not the request: since Node 15 `IncomingMessage`
+  // emits `close` as soon as the request message is complete, which for a GET is
+  // before the stream has written a single byte and would abort the upstream
+  // immediately. The response closes only when the client goes away (or the
+  // stream ends on its own).
+  event.node.res.on('close', () => {
+    controller.abort();
+  });
+
   let upstream: Response;
 
   try {
@@ -86,6 +100,12 @@ export default defineEventHandler(async (event) => {
       signal: controller.signal,
     });
   } catch {
+    if (controller.signal.aborted) {
+      // The browser left before Guilliman answered: nothing to send, and this is
+      // not a feed failure, so it is not logged as one.
+      return new Response(null, { status: 499 });
+    }
+
     // A network error: the status is unknown and the body does not exist. One
     // log line, no URL and never the token.
     console.warn('feed.proxy.upstream_unreachable');
@@ -101,16 +121,6 @@ export default defineEventHandler(async (event) => {
 
     throw unavailable();
   }
-
-  // The browser closed the tab or switched scene: release Guilliman's feed slot.
-  // It listens on the RESPONSE, not the request: since Node 15 `IncomingMessage`
-  // emits `close` as soon as the request message is complete, which for a GET is
-  // before the stream has written a single byte and would abort the upstream
-  // immediately. The response closes only when the client goes away (or the
-  // stream ends on its own).
-  event.node.res.on('close', () => {
-    controller.abort();
-  });
 
   return new Response(withPreamble(upstream.body), {
     status: 200,
