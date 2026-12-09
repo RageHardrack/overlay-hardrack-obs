@@ -387,7 +387,9 @@ The project follows GitFlow with two long-lived branches:
   then merged back into `dev`.
 - Nothing reaches `main` except through a release PR — never push to it directly.
 - Changes are collected in the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). A release
-  moves those entries under `## [X.Y.Z] - YYYY-MM-DD`; no version has been released yet.
+  moves those entries under `## [X.Y.Z] - YYYY-MM-DD`. `0.1.0` is dated there and waits for its
+  release PR; this release (the stage, the feed client and the palette) is still `[Unreleased]`, so
+  nothing past `0.1.0` is deployed yet.
 
 ### Continuous integration and releases
 
@@ -412,14 +414,15 @@ Three pieces drive the container setup:
 - [`Dockerfile`](Dockerfile): three `oven/bun:1.4.0-alpine` stages — install with
   `bun install --frozen-lockfile`, build with `bun run build`, then run the Nitro server with
   `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user. It is built without
-  any secret: the four `NUXT_*` variables are read when the server starts, not when it builds.
+  any secret: the two `NUXT_GUILLIMAN_*` variables are read when the server starts, not when it
+  builds.
 - [`docker-compose.yml`](docker-compose.yml): one `overlay` service that builds that Dockerfile,
   publishes `3000:3000` and forwards `NUXT_GUILLIMAN_FEED_URL` and `NUXT_GUILLIMAN_FEED_TOKEN` from
   the untracked environment file next to it (or from the shell). It has no `version:` field and no
   nginx sidecar.
 - [`.github/workflows/`](.github/workflows): `ci.yml`, `release-check.yml` and `release.yml`.
 
-Run it locally with the four names in an untracked `.env` beside `docker-compose.yml`:
+Run it locally with the two names in an untracked `.env` beside `docker-compose.yml`:
 
 ```bash
 docker compose up --build   # http://localhost:3000
