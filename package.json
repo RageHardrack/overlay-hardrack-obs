@@ -16,6 +16,7 @@
     "@nuxt/icon": "2.6.5",
     "@tailwindcss/vite": "4.3.5",
     "@trivago/prettier-plugin-sort-imports": "^6.1.0",
+    "@types/node": "^26.6.11",
     "@types/tmi.js": "1.8.6",
     "nuxt": "4.7.1",
     "portless": "^0.19.0",

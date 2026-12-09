@@ -160,19 +160,19 @@ ESLint step.
 
 ## Tech stack
 
-| Layer           | Technology                                                                                                                                                                  |
-| :-------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                           |
-| State           | [Pinia](https://pinia.vuejs.org/) 4.1.0 through `@pinia/nuxt` 1.0.3 (no pin, no store defined yet)                                                                          |
-| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the palette and the neon utilities live in `app/assets/css/tailwind.css` as an `@theme` block |
-| Icons           | `@nuxt/icon` 2.6.5 (Iconify, `mdi:` and `fa:` aliases in `app/app.config.ts`)                                                                                               |
-| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                    |
-| Dates           | `dayjs` 1.11.23 (declared; not imported by any source yet)                                                                                                                  |
-| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 — **pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                              |
-| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                        |
-| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                          |
-| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                       |
-| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                    |
+| Layer           | Technology                                                                                                                                                                          |
+| :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                   |
+| State           | [Pinia](https://pinia.vuejs.org/) 4.1.0 through `@pinia/nuxt` 1.0.3 (no pin, no store defined yet)                                                                                  |
+| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the palette and the neon utilities live in `app/assets/css/tailwind.css` as an `@theme` block         |
+| Icons           | `@nuxt/icon` 2.6.5 (Iconify, `mdi:` and `fa:` aliases in `app/app.config.ts`)                                                                                                       |
+| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                            |
+| Dates           | `dayjs` 1.11.23 (declared; not imported by any source yet)                                                                                                                          |
+| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports |
+| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                |
+| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                  |
+| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                               |
+| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                            |
 
 ## Branching and releases
 

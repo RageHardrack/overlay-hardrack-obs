@@ -18,6 +18,12 @@ export default defineNuxtConfig({
     port: Number(process.env.PORT) || 3001,
   },
 
+  typescript: {
+    nodeTsConfig: {
+      compilerOptions: { types: ['node'] },
+    },
+  },
+
   runtimeConfig: {
     twitchClientId: process.env.TWITCH_CLIENT_ID,
     twitchClientSecret: process.env.TWITCH_CLIENT_SECRET,

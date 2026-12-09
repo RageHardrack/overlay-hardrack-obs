@@ -23,9 +23,14 @@ All notable changes to this project are documented in this file. The format foll
   `public/`, `interfaces/` and `vendors/` stay at the root; `~`/`@` now resolve to `app/` and
   `~~`/`@@` keep resolving to the root, so the server imports are unchanged. `tsconfig.json` now
   references the generated `app`, `server`, `shared` and `node` projects.
-- **typecheck**: `typescript` and `vue-tsc` are dev dependencies, so `bun x nuxi typecheck` runs in
-  the repo. TypeScript is held at 5.x because `vue-tsc` 3.4.1 still imports `typescript/lib/tsc`,
-  a subpath TypeScript 7 no longer exports.
+- **typecheck**: `typescript`, `vue-tsc` and `@types/node` 26.6.11 are dev dependencies, so
+  `bun x nuxi typecheck` runs in a clean clone. TypeScript is held at 5.x because `vue-tsc` 3.4.1
+  still imports `typescript/lib/tsc`, a subpath TypeScript 7 no longer exports. `@types/node`
+  follows the Node 26 line the project runs on (Portless needs Node >= 24). `nuxt.config.ts` also
+  sets `typescript.nodeTsConfig.compilerOptions.types: ['node']`, so the generated
+  `.nuxt/tsconfig.node.json` (`"types": []` by default) resolves `process` in `nuxt.config.ts`
+  explicitly instead of depending on the `/// <reference types="node" />` that Vite's node typings
+  happen to carry.
 - **`compatibilityDate`**: `nuxt.config.ts` pins `2026-12-08`, so Nitro no longer warns and falls
   back to `2024-04-03`. `package.json` also declares `"type": "module"`, which removes the
   double-parse warning for the ESM config.
