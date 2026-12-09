@@ -211,7 +211,7 @@ instead of Nuxt's default 3000.
 
 ## Tests
 
-`bun test` runs two suites with Bun's built-in runner, no extra dependency:
+`bun test` runs three suites (42 tests) with Bun's built-in runner, no extra dependency:
 
 | File                               | What it checks                                                                                                                                                                                                                                                                                                                                                  |
 | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,7 +219,7 @@ instead of Nuxt's default 3000.
 | `tests/api-key.http.test.ts`       | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, 503 when `NUXT_OVERLAY_API_KEY` is empty, and that no error body echoes the key (`?key=` is stripped from the reported URL). Skips when `.output/` is missing — run `bun run build` first. |
 | `tests/api-key.guard.http.test.ts` | Adversarial probes: encoded, double-slash, dot-segment and wrong-case path tricks never reach an `/api` handler without the key, non-GET methods are guarded, only the first `?key=` counts, `NUXT_TWITCH_OAUTH_URL` really configures the token request, and no key value ever reaches the server error log.                                                   |
 
-The HTTP suite never sends a valid key to `/api/chat-bot/init` and blanks every `NUXT_TWITCH_*`
+The two HTTP suites never send a valid key to `/api/chat-bot/init` and blank every `NUXT_TWITCH_*`
 variable before spawning, so a test run cannot touch Twitch or a real deployment.
 
 ## Formatting
