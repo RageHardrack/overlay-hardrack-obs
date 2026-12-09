@@ -1,1 +1,1 @@
-export * from "./tmi";
+export * from './tmi';

@@ -1,1 +1,1 @@
-export * from "./twitchServices";
+export * from './twitchServices';
