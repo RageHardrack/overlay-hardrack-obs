@@ -1,0 +1,17 @@
+# Dependencies and generated output
+node_modules
+.nuxt
+.nitro
+.cache
+.output
+dist
+public/
+
+# Lockfile
+bun.lock
+
+# YAML is not covered by the format script
+docker-compose.yml
+
+# Logs
+*.log

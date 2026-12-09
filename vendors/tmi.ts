@@ -1,4 +1,4 @@
-import tmi from "tmi.js";
+import tmi from 'tmi.js';
 
 export class TmiClass {
   private instance: tmi.Client;
@@ -30,10 +30,10 @@ export class TmiClass {
       channel: string,
       userstate: tmi.ChatUserstate,
       message: string,
-      self: boolean
-    ) => void
+      self: boolean,
+    ) => void,
   ) {
-    this.instance.on("message", callbackFn);
+    this.instance.on('message', callbackFn);
   }
 
   sendMessage(channel: string, message: string) {
@@ -41,4 +41,4 @@ export class TmiClass {
   }
 }
 
-export const TmiClient = new TmiClass("hardrack");
+export const TmiClient = new TmiClass('hardrack');

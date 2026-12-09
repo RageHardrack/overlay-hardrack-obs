@@ -2,7 +2,7 @@
 const { minutes, seconds } = useCountdown(60 * 5);
 
 definePageMeta({
-  layout: "main",
+  layout: 'main',
 });
 </script>
 

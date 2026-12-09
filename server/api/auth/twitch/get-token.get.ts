@@ -1,4 +1,4 @@
-import { TwitchServices } from "~~/server/services";
+import { TwitchServices } from '~~/server/services';
 
 export default defineEventHandler(async (event) => {
   try {
@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
       createError({
         statusCode: 500,
         message: error.message,
-      })
+      }),
     );
   }
 });

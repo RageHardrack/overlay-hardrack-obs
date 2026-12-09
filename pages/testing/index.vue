@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { data } = await useFetch("/api/auth/twitch/get-token");
+const { data } = await useFetch('/api/auth/twitch/get-token');
 </script>
 
 <template>

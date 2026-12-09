@@ -8,14 +8,17 @@
     "dev:http": "PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "format": "prettier --write \"**/*.{ts,vue,js,json,css}\""
   },
   "devDependencies": {
     "@nuxtjs/tailwindcss": "6.7.0",
+    "@trivago/prettier-plugin-sort-imports": "^6.1.0",
     "@types/tmi.js": "1.8.3",
     "nuxt": "3.5.2",
     "nuxt-icon": "0.4.1",
-    "portless": "^0.15.6"
+    "portless": "^0.15.6",
+    "prettier": "^3.10.2"
   },
   "dependencies": {
     "@pinia/nuxt": "0.4.11",

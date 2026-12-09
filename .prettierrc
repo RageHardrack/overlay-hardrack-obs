@@ -1,0 +1,19 @@
+{
+  "singleQuote": true,
+  "trailingComma": "all",
+  "plugins": ["@trivago/prettier-plugin-sort-imports"],
+  "importOrder": [
+    "^vue$",
+    "^pinia$",
+    "^nuxt",
+    "^#app$",
+    "^#imports$",
+    "<THIRD_PARTY_MODULES>",
+    "^~/(.*)$",
+    "^@/(.*)$",
+    "^[./]"
+  ],
+  "importOrderSeparation": true,
+  "importOrderSortByLength": "asc",
+  "importOrderParserPlugins": ["typescript", "decorators-legacy"]
+}
