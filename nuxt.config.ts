@@ -6,7 +6,7 @@ export default defineNuxtConfig({
     dirs: ["stores"],
   },
   devServer: {
-    port: 3001,
+    port: Number(process.env.PORT) || 3001,
   },
   runtimeConfig:{
     twitchClientId: process.env.TWITCH_CLIENT_ID,
