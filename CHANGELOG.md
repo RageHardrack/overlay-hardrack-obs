@@ -36,6 +36,45 @@ All notable changes to this project are documented in this file. The format foll
   built stylesheet) and an HTTP suite that asserts the seven scene routes answer `200` with only
   their visible regions, the five legacy routes answer `302`, and an unknown pair answers `404`.
 
+- **display-only stream feed (S2)**: the overlay stopped owning Twitch and became a pure display
+  client of Guilliman's SSE feed. `server/api/stream/feed.get.ts` is a same-origin proxy: it sends
+  `Authorization: Bearer <feed token>` upstream, forwards a valid `?lastEventId=` as `Last-Event-ID`,
+  pipes the body unbuffered with `content-type: text/event-stream; charset=utf-8`,
+  `cache-control: no-store, no-transform` and `x-accel-buffering: no`, aborts the upstream when the
+  client leaves (so Guilliman releases its feed slot), and answers a fixed `503` before any `fetch`
+  when the feed is not configured. An upstream `401`/`403`/`429` becomes the same `503` with one log
+  line naming the status; the upstream body and the token are never echoed. A `: open` SSE comment is
+  written first, because Nitro only flushes the response headers with the first body bytes and an
+  `EventSource` would otherwise stay in `connecting` until Guilliman's first frame. `server/utils/feed.ts`
+  holds the pure helpers (`readLastEventId`, `upstreamHeaders`, `stripTokenQuery`, `hideTokenQuery`),
+  the successor of the deleted key-stripping code.
+- **feed client and reducers**: `useStreamFeed` keeps **one** `EventSource` per document (chat and
+  alerts are two regions of one scene), resumes from `ovl:feed:last-event-id` in `sessionStorage`,
+  re-creates the connection after three consecutive errors on the 1/2/4/8/16/30 s schedule with ±20 %
+  jitter, clears the stored id on `status { resync: true }`, closes the connection while the document
+  is hidden and on `beforeunload`, and never renders an error. All of it is driven by framework-free
+  modules under `app/utils/stream/`: `chat-buffer.ts` (cap at `maxLines`, drop a replayed line,
+  coalesce consecutive author lines, split emote ranges), `alert-queue.ts` (dedupe on
+  `(platform, eventId)` for five minutes with a 200-entry cap, one visible alert, TTL promotion,
+  bounded queue, kind filter), `emotes.ts` (Twitch CDN URL from the emote id and scale, `null` so the
+  name renders as text) and `feed-client.ts` (`feedUrl`, `nextRetryMs`, `parseFrame`,
+  `createFeedClient`).
+- **chat and alert widgets**: `Chat/List.vue` renders the buffered lines inside the chat region
+  (platform badge, author name in the platform colour when it is a hex literal, emote images with
+  `alt` and a text fallback on a CDN error, `small` line height, highlighted lines marked with the
+  accent bar) and `Alert/Toast.vue` renders one card per alert with an exhaustive `AlertKind` label
+  map (Spanish, `unknown` included), the actor, the amount display string, the tier/count and the
+  message. `Region/Chat.vue` and `Region/Alerts.vue` wire the feed into those two components; with no
+  feed they paint the same framed boxes as before.
+- **`scripts/fake-feed.ts`**: a dependency-free local fake of Guilliman's feed (chat with emotes, a
+  sub alert every 12 s, heartbeats, the `status` frame) so the overlay can be developed and reviewed
+  before the API ships. Development only, excluded from the image.
+- **stream tests**: `bun test` grows to 164 tests in 15 files — chat buffer, alert queue, emotes, the
+  feed client driven by a fake `EventSource` and a fake clock, and an HTTP suite that runs the built
+  server against a `node:http` fake upstream (frames forwarded byte for byte, `Last-Event-ID`
+  forwarding, `?token=` never echoed, the abort on client disconnect, the `503` mapping and the
+  retired routes answering `404`).
+
 ### Changed
 
 - **brand palette (S5, S8)**: the three `0.1.0` colours (`gold`, `black-coffee`, `bone`) and the
@@ -71,6 +110,20 @@ All notable changes to this project are documented in this file. The format foll
   refactor that is not a colour, and it is reversible with one `items-center` on `Region/Sponsors`.
   Every region rect itself still matches the measured `0.1.0` boxes within 0.5 px.
 
+- **runtime config and environment**: `runtimeConfig` now declares `guillimanFeedUrl` and
+  `guillimanFeedToken` (both private, both defaulting to `''` so the CI-built image takes them at
+  server start) and no longer declares `twitchClientId`, `twitchClientSecret`, `twitchOauthUrl` or
+  `overlayApiKey`. The environment names are `NUXT_GUILLIMAN_FEED_URL` (the **full** feed URL, e.g.
+  `http://guilliman:3000/api/v1/streaming/feed`) and `NUXT_GUILLIMAN_FEED_TOKEN` (the `ovft_…` token).
+  `docker-compose.yml` forwards those two and nothing else, and `scripts` joins `tests` in
+  `.dockerignore`.
+- **the API is no longer closed by a shared key**: `server/middleware/api-key-guard.ts` no longer
+  checks anything (it is retired and emptied) and `/api/stream/feed` is the only API route left. It
+  fails closed on its own configuration instead of a caller secret, and a read-only, revocable
+  `ovft_` token replaced `OVERLAY_API_KEY` in Guilliman.
+- **dependencies**: `tmi.js` 1.8.5 and `@types/tmi.js` 1.8.6 left `package.json` and `bun.lock`
+  (`dayjs` stays, still deliberately unused).
+
 ### Removed
 
 - **the five legacy scene pages**: `app/pages/index.vue`, `app/pages/main-show.vue`,
@@ -86,6 +139,16 @@ All notable changes to this project are documented in this file. The format foll
   logo or the aspect ratio. The directory-level cleanup of the emptied `app/layouts/`,
   `app/components/Banner/`, `app/components/Cam/`, `app/components/Chat/`, `app/components/Screen/`
   and `app/components/Social/` folders came with them.
+
+- **the Twitch surface**: `server/api/auth/twitch/get-token.get.ts`, `server/api/chat-bot/init.get.ts`
+  and `server/api/chat-bot/stop.get.ts` now answer `404` (their files are retired and emptied),
+  `server/services/twitchServices.ts`, `server/services/index.ts`, `vendors/tmi.ts`, `vendors/index.ts`,
+  `interfaces/Twitch.ts`, `interfaces/index.ts` and `server/utils/apiKey.ts` are empty, and
+  `tests/api-key.http.test.ts` plus `tests/api-key.guard.http.test.ts` hold no tests. The overlay
+  holds no platform credential any more: `server/api/stream/feed.get.ts` is the only route that talks
+  to a backend, and the token it sends never reaches the browser.
+- **`server/middleware/api-key-guard.ts`** as a guard: the shared key concept is gone, and the URL
+  hygiene it existed for (`stripTokenQuery`) lives in the feed proxy.
 
 ## [0.1.0] - 2026-12-09
 

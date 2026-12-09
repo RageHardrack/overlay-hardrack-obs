@@ -56,14 +56,7 @@ async function startServer(): Promise<RunningServer> {
     if (value !== undefined) env[name] = value;
   }
   // Never let a developer machine reach a real deployment from a test run.
-  for (const name of [
-    'NUXT_TWITCH_CLIENT_ID',
-    'NUXT_TWITCH_CLIENT_SECRET',
-    'NUXT_TWITCH_OAUTH_URL',
-    'NUXT_OVERLAY_API_KEY',
-    'NUXT_GUILLIMAN_FEED_URL',
-    'NUXT_GUILLIMAN_FEED_TOKEN',
-  ]) {
+  for (const name of ['NUXT_GUILLIMAN_FEED_URL', 'NUXT_GUILLIMAN_FEED_TOKEN']) {
     env[name] = '';
   }
 

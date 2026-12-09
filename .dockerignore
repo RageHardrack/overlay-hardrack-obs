@@ -6,6 +6,7 @@ node_modules
 .output
 dist
 tests
+scripts
 .git
 .gitignore
 .env
