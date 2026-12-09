@@ -10,6 +10,25 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/tailwind.css'],
 
+  // The scene system owns the geometry (app/scenes/), so every legacy URL is a
+  // 302 rather than a second page: cheap rollback to 0.1.0 (D9), and Chromium,
+  // therefore the OBS Browser Source, follows it.
+  routeRules: {
+    '/': { redirect: { to: '/scenes/session/starting', statusCode: 302 } },
+    '/main-show': {
+      redirect: { to: '/scenes/just-chatting/default', statusCode: 302 },
+    },
+    '/countdown': {
+      redirect: { to: '/scenes/session/countdown', statusCode: 302 },
+    },
+    '/be-right-back': {
+      redirect: { to: '/scenes/session/be-right-back', statusCode: 302 },
+    },
+    '/goodbye': {
+      redirect: { to: '/scenes/session/goodbye', statusCode: 302 },
+    },
+  },
+
   vite: {
     plugins: [tailwindcss()],
   },

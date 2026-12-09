@@ -112,12 +112,23 @@ describe.skipIf(!hasBuild)('API key guard on the built server', () => {
   );
 
   test('keeps OBS pages public', async () => {
+    // Legacy URLs became 302 aliases of the scene routes (O2, D9): neither the
+    // alias nor the scene route asks for a key.
     for (const path of [
       '/',
       '/main-show',
       '/countdown',
       '/be-right-back',
       '/goodbye',
+    ]) {
+      const response = await get(path);
+      expect({ path, status: response.status }).toEqual({ path, status: 302 });
+    }
+
+    for (const path of [
+      '/scenes/just-chatting/default',
+      '/scenes/session/countdown',
+      '/scenes/games/wow',
     ]) {
       const response = await get(path);
       expect({ path, status: response.status }).toEqual({ path, status: 200 });
