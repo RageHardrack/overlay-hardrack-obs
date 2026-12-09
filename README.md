@@ -78,7 +78,7 @@ server code and static assets stay at the root.
 | `app/assets/css`    | `tailwind.css`: the Tailwind import, the `@theme` palette and the neon utilities                                           |
 | `app/components`    | `Banner`, `Cam/Frame`, `Screen/Frame`, `Chat/Frame`, `Social/Section` and the `Logo/Hardrack`/`Logo/DonWebInvertido` marks |
 | `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                                   |
-| `app/layouts`       | `default` and the full-viewport `main` grid                                                                                |
+| `app/layouts`       | The full-viewport `main` grid every page uses                                                                              |
 | `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`)                                     |
 | `server/`           | Nitro routes (`api/`) and the Twitch token service                                                                         |
 | `interfaces/`       | TypeScript types shared with the server code                                                                               |
@@ -151,7 +151,7 @@ instead of Nuxt's default 3000.
 
 ## Formatting
 
-Prettier with the Lascar import ramp: framework/core imports first (`vue`, `pinia`, Nuxt), then
+Prettier with the Lascar import ramp: framework/core imports first (`vue`, then Nuxt), then
 third-party modules, then internal `~/`, `@/` and relative imports, each group separated by a blank
 line and sorted by length. Configuration lives in [`.prettierrc`](.prettierrc), exclusions in
 [`.prettierignore`](.prettierignore). `bun run format` covers TypeScript, Vue, JavaScript, JSON, CSS
@@ -160,18 +160,18 @@ ESLint step.
 
 ## Tech stack
 
-| Layer           | Technology                                                                                                                                                                          |
-| :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                   |
-| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the palette and the neon utilities live in `app/assets/css/tailwind.css` as an `@theme` block         |
-| Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                             |
-| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                            |
-| Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                              |
-| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports |
-| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                |
-| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                  |
-| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                               |
-| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                            |
+| Layer           | Technology                                                                                                                                                                                                                                                 |
+| :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                                                                                          |
+| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the `@theme` block in `app/assets/css/tailwind.css` holds the three colours the utilities use (`gold`, `black-coffee`, `bone`), the two font families and the neon utilities |
+| Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                                                                                                    |
+| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                                                                                                   |
+| Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                                                                                                     |
+| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                                                                        |
+| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                                                                                       |
+| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                                                                                         |
+| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                                                                                                      |
+| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                                                                                                   |
 
 ## Branching and releases
 
@@ -213,10 +213,10 @@ docker build -t hardrack-twitch-overlay .
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                    | Detail                                                                                                                                 |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                 |
-| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                 |
-| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                         |
-| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the fallback font. |
-| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                          |
+| Issue                    | Detail                                                                                                                                                                                                                                                  |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                                                                                                                  |
+| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                                                                                                                  |
+| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                          |
+| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title. |
+| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                           |

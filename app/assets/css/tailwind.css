@@ -3,26 +3,18 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-primary: #2b4162;
-  --color-electric: #1b3e9b;
-  --color-secondary: #4d7ea8;
   --color-gold: #d4af37;
   --color-black-coffee: #322a26;
   --color-bone: #e0ddcf;
 
   --font-roboto-mono: 'Roboto Mono';
+
+  /*
+   * `Metalick` has no @font-face and no font file in the repo, so this family
+   * never resolves: the banner title falls back to the browser default. The
+   * token stays because dropping it changes the rendered title.
+   */
   --font-metalick: 'Metalick';
-
-  --animate-expand: expand 1s ease-in-out infinite;
-
-  @keyframes expand {
-    0% {
-      transform: scale(0.8);
-    }
-    25% {
-      transform: scale(1.33);
-    }
-  }
 }
 
 body {

@@ -79,6 +79,12 @@ All notable changes to this project are documented in this file. The format foll
   3000). `docker-compose.yml` and `nginx/default.conf` keep their behavior.
 - **sources**: every `.ts`/`.vue`/`.js`/`.json`/`.css` source was reformatted by Prettier (single
   quotes, trailing commas, wrapped long lines). No behavior change.
+- **`--font-metalick` kept on purpose**: the token stays in the `@theme` block, with a comment saying
+  the family has no `@font-face` and no font file. Removing it also removes the `font-metalick`
+  utility, so the banner title would inherit `--font-sans` instead of falling back to the browser's
+  default font: a measured 87 376 to 97 875 differing pixels per route at 1920×1080. With the token
+  in place the five OBS routes are pixel-identical to the previous commit. Giving the title a real
+  font needs a new `@font-face` plus the font file, which is a design decision, not a cleanup.
 
 ### Removed
 
@@ -111,3 +117,14 @@ All notable changes to this project are documented in this file. The format foll
   `app/app.config.ts`; only `github` and `twitter` were rendered by `<Icon>`.
 - **`TwitchServices.getRefreshToken`** and its `TwitchGetRefreshTokenResponse` interface: no route
   called them, and the request passed an empty `refresh_token`, so it could never succeed.
+- **Unused `@theme` design tokens**: `--color-primary`, `--color-electric`, `--color-secondary` and
+  `--animate-expand`, together with its `@keyframes expand`. No utility in `app/` referenced any of
+  them, and none of them appears in the built stylesheet any more; `gold`, `black-coffee`, `bone`,
+  `roboto-mono` and `metalick` stay.
+- **`^pinia$` import-order group**: `.prettierrc` no longer reserves a group for `pinia`, which is
+  not a dependency any more.
+- **`app/layouts/default.vue`**: every page sets `layout: 'main'`, so the layout could not render.
+  Nuxt does not need it — the built-in error page ignores layouts, `/no-such-route` still answers 404
+  and all five OBS routes still answer 200.
+- **Empty `<script setup lang="ts">` block** in `app/components/Cam/Frame.vue`, which declared
+  nothing.
