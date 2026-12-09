@@ -6,7 +6,11 @@ node_modules
 .output
 dist
 .git
-README.md
 .gitignore
+.env
+.env.*
+README.md
 Dockerfile
+docker-compose.yml
+nginx
 npm-debug.log
