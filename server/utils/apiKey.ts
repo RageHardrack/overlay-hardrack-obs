@@ -83,3 +83,22 @@ export function isProtectedApiPath(path: string): boolean {
   const [pathname = ''] = path.split('?');
   return pathname === '/api' || pathname.startsWith('/api/');
 }
+
+/**
+ * Removes every `key` query parameter from a request URL, keeping the rest of
+ * the query string. A key that travelled in the URL must not reach a handler,
+ * an error report or a log line.
+ */
+export function stripApiKeyQuery(url: string): string {
+  const separatorIndex = url.indexOf('?');
+  if (separatorIndex === -1) return url;
+
+  const pathname = url.slice(0, separatorIndex);
+  const params = new URLSearchParams(url.slice(separatorIndex + 1));
+  if (!params.has('key')) return url;
+
+  params.delete('key');
+  const rest = params.toString();
+
+  return rest.length > 0 ? `${pathname}?${rest}` : pathname;
+}

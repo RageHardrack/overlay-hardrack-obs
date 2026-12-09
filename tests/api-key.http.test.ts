@@ -180,6 +180,26 @@ describe.skipIf(!hasBuild)('API key guard on the built server', () => {
     expect(response.status).toBe(200);
   });
 
+  test('strips the key from the URL an error response reports', async () => {
+    // get-token fails with no Twitch credentials, which is exactly the path
+    // that used to echo `?key=` back in the error body.
+    const failed = await get(
+      `/api/auth/twitch/get-token?key=${VALID_KEY}&keep=1`,
+    );
+    const failedBody = await failed.text();
+
+    expect(failed.status).toBe(500);
+    expect(failedBody).not.toInclude(VALID_KEY);
+    expect(failedBody).not.toInclude('key=');
+    expect(failedBody).toInclude('keep=1');
+
+    const rejected = await get('/api/chat-bot/stop?key=wrong-but-secret');
+    const rejectedBody = await rejected.text();
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedBody).not.toInclude('wrong-but-secret');
+  });
+
   test('guards every /api route, not just the chat bot', async () => {
     for (const path of [
       '/api/chat-bot/init',

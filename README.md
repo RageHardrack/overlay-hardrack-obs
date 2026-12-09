@@ -108,8 +108,8 @@ Server routes under `server/`:
 class with a single exported `TmiClient` instance (channel `hardrack`). The chat handler only knows
 `!dice`, and its reply is still a placeholder string.
 
-Without the three `NUXT_TWITCH_*` variables below, `get-token` answers 500 (empty URL and empty
-credentials); nothing in the OBS scenes depends on it.
+Without the three `NUXT_TWITCH_*` variables below, `get-token` answers 500 with a generic message
+naming them (no credentials, no token URL); nothing in the OBS scenes depends on it.
 
 ### The API is closed by default
 
@@ -140,8 +140,15 @@ curl -H "x-overlay-key: $NUXT_OVERLAY_API_KEY" https://overlay.dragon-azul.dev/a
 | `NUXT_OVERLAY_API_KEY` not set at runtime  | `503`  | `Service Unavailable`: the API fails closed instead of open |
 | Key correct                                | route  | The route's usual JSON                                      |
 
-The guard never logs the key and never echoes it back. Prefer the header over `?key=`: a key in a
-URL also lands in browser history, proxy logs and referrers. Reach the API over HTTPS only.
+The guard never logs the key and never echoes it back. As soon as it reads the key it removes every
+`key` query parameter from the request the rest of the server sees, so a `?key=` value cannot
+reappear in an error body, an error log line or a handler (`stripApiKeyQuery` in
+`server/utils/apiKey.ts`). Any failure inside the Twitch token service becomes a controlled 500 with
+a generic message for the same reason: the caught fetch error carries the token request query, which
+includes `client_secret`.
+
+Prefer the header over `?key=`: a key in a URL also lands in browser history, proxy logs and
+referrers. Reach the API over HTTPS only.
 
 ## Environment variables
 
@@ -158,6 +165,10 @@ runtime environment, never in git:
 The `NUXT_` prefix is Nuxt's runtime-config override convention: `NUXT_TWITCH_CLIENT_ID` fills
 `runtimeConfig.twitchClientId`, `NUXT_OVERLAY_API_KEY` fills `runtimeConfig.overlayApiKey`, and so
 on. Only keys declared in `nuxt.config.ts` can be overridden.
+
+The token endpoint key is spelled `twitchOauthUrl`, not `twitchOAuthUrl`. Nitro derives the
+environment name with `snakeCase`, which splits `OAuth` into `O_AUTH`: with camel-cased `OAuth` the
+key would only honour `NUXT_TWITCH_O_AUTH_URL` and silently ignore the documented name.
 
 `nuxt.config.ts` declares all four with an **empty default** on purpose. The values are read when
 the server starts, not when the bundle is built, which is what the CI-built GHCR image needs: it is
@@ -202,10 +213,11 @@ instead of Nuxt's default 3000.
 
 `bun test` runs two suites with Bun's built-in runner, no extra dependency:
 
-| File                         | What it checks                                                                                                                                                                                                                                                                   |
-| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/api-key.unit.test.ts` | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                         |
-| `tests/api-key.http.test.ts` | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, and 503 when `NUXT_OVERLAY_API_KEY` is empty. Skips when `.output/` is missing — run `bun run build` first. |
+| File                               | What it checks                                                                                                                                                                                                                                                                                                                                                  |
+| :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/api-key.unit.test.ts`       | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                                                                                                        |
+| `tests/api-key.http.test.ts`       | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, 503 when `NUXT_OVERLAY_API_KEY` is empty, and that no error body echoes the key (`?key=` is stripped from the reported URL). Skips when `.output/` is missing — run `bun run build` first. |
+| `tests/api-key.guard.http.test.ts` | Adversarial probes: encoded, double-slash, dot-segment and wrong-case path tricks never reach an `/api` handler without the key, non-GET methods are guarded, only the first `?key=` counts, `NUXT_TWITCH_OAUTH_URL` really configures the token request, and no key value ever reaches the server error log.                                                   |
 
 The HTTP suite never sends a valid key to `/api/chat-bot/init` and blanks every `NUXT_TWITCH_*`
 variable before spawning, so a test run cannot touch Twitch or a real deployment.

@@ -4,6 +4,7 @@ import {
   extractApiKey,
   isApiKeyValid,
   isProtectedApiPath,
+  stripApiKeyQuery,
 } from '../server/utils/apiKey';
 
 function requestParts(
@@ -166,5 +167,40 @@ describe('isProtectedApiPath', () => {
     expect(isProtectedApiPath('/apix')).toBe(false);
     expect(isProtectedApiPath('/apiary/report')).toBe(false);
     expect(isProtectedApiPath('/other/api/chat-bot/stop')).toBe(false);
+  });
+});
+
+describe('stripApiKeyQuery', () => {
+  test('removes the key and keeps the other parameters', () => {
+    expect(stripApiKeyQuery('/api/chat-bot/stop?key=secret&channel=x')).toBe(
+      '/api/chat-bot/stop?channel=x',
+    );
+    expect(stripApiKeyQuery('/api/x?a=1&key=secret&b=2')).toBe(
+      '/api/x?a=1&b=2',
+    );
+  });
+
+  test('drops the query string when the key was the only parameter', () => {
+    expect(stripApiKeyQuery('/api/chat-bot/stop?key=secret')).toBe(
+      '/api/chat-bot/stop',
+    );
+  });
+
+  test('removes every repeated key parameter', () => {
+    expect(stripApiKeyQuery('/api/x?key=first&key=second')).toBe('/api/x');
+  });
+
+  test('leaves a request without a key parameter untouched', () => {
+    expect(stripApiKeyQuery('/api/chat-bot/stop')).toBe('/api/chat-bot/stop');
+    expect(stripApiKeyQuery('/api/chat-bot/stop?nokey=1')).toBe(
+      '/api/chat-bot/stop?nokey=1',
+    );
+    expect(stripApiKeyQuery('/api/chat-bot/stop?')).toBe('/api/chat-bot/stop?');
+  });
+
+  test('never leaves the key value in the result', () => {
+    expect(stripApiKeyQuery('/api/x?key=top-secret')).not.toInclude(
+      'top-secret',
+    );
   });
 });

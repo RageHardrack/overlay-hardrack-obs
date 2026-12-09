@@ -179,6 +179,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **`NUXT_TWITCH_OAUTH_URL` was silently ignored**: Nitro derives a runtime-config environment name
+  from the config key with `snakeCase`, which splits `OAuth` into `O_AUTH`. The key
+  `runtimeConfig.twitchOAuthUrl` therefore only honoured `NUXT_TWITCH_O_AUTH_URL`, so the documented
+  `NUXT_TWITCH_OAUTH_URL` (and the root Compose mapping to it) left the token URL empty and every
+  token request went to an empty base. The key is renamed to `twitchOauthUrl` in `nuxt.config.ts`
+  and in `server/services/twitchServices.ts`, so the documented name works; the token request now
+  reaches the configured endpoint instead of `?client_id&…`.
+- **the `?key=` value leaked into error output**: Nitro logs the request URL of an unhandled error
+  and also echoes it in the error body, so any `/api` failure on a `?key=<KEY>` call printed the
+  secret. The guard now reads the key and immediately strips every `key` query parameter from
+  `req.originalUrl`, `req.url` and `event.path` (`stripApiKeyQuery`, before the 401 and 503
+  responses too), so no error report, log line, body or handler ever sees it again. Failures inside
+  the Twitch token service are also converted from an unhandled throw into a controlled `500` with a
+  generic message that names the three `NUXT_TWITCH_*` variables: the caught fetch error carried the
+  token request query, which includes `client_secret`. `tests/api-key.guard.http.test.ts` pins both
+  fixes.
 - **runtime config read at build time**: `nuxt.config.ts` filled `runtimeConfig.twitchClientId`,
   `twitchClientSecret` and `twitchOAuthUrl` from `process.env.TWITCH_*`, which Nuxt inlines while
   building. The GHCR image is built in CI without secrets, so every deployment shipped empty Twitch
