@@ -1,15 +1,8 @@
-import { TwitchServices } from "~~/server/services";
+import { TwitchServices } from '~~/server/services';
 
-export default defineEventHandler(async (event) => {
-  try {
-    return TwitchServices.getToken();
-  } catch (error: any) {
-    sendError(
-      event,
-      createError({
-        statusCode: 500,
-        message: error.message,
-      })
-    );
-  }
-});
+/**
+ * Any failure inside the service is already a controlled `createError` with a
+ * generic message, so it propagates as a clean 500 without logging the request
+ * URL or the Twitch credentials.
+ */
+export default defineEventHandler(() => TwitchServices.getToken());

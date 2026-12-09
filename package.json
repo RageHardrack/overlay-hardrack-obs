@@ -1,25 +1,33 @@
 {
   "name": "overlay-hardrack-obs",
   "private": true,
-  "engines": {
-    "node": "18.x"
-  },
+  "type": "module",
+  "packageManager": "bun@1.4.0",
   "scripts": {
     "build": "nuxt build",
-    "dev": "nuxt dev",
+    "dev": "PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev",
+    "dev:http": "PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "test": "bun test",
+    "postinstall": "nuxt prepare",
+    "format": "prettier --write \"**/*.{ts,vue,js,json,css,md,yml,yaml}\""
   },
   "devDependencies": {
-    "@nuxtjs/tailwindcss": "6.7.0",
-    "@types/tmi.js": "1.8.3",
-    "nuxt": "3.5.2",
-    "nuxt-icon": "0.4.1"
+    "@nuxt/icon": "2.6.5",
+    "@tailwindcss/vite": "4.3.5",
+    "@trivago/prettier-plugin-sort-imports": "^6.1.0",
+    "@types/node": "^26.6.11",
+    "@types/tmi.js": "1.8.6",
+    "nuxt": "4.7.1",
+    "portless": "^0.19.0",
+    "prettier": "^3.10.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vue-tsc": "^3.4.1"
   },
   "dependencies": {
-    "@pinia/nuxt": "0.4.11",
-    "dayjs": "1.11.8",
+    "dayjs": "1.11.23",
     "tmi.js": "1.8.5"
   }
 }

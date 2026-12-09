@@ -1,0 +1,14 @@
+# Dependencies and generated output
+node_modules
+.nuxt
+.nitro
+.cache
+.output
+dist
+public/
+
+# Lockfile
+bun.lock
+
+# Logs
+*.log
