@@ -1,6 +1,6 @@
 # Overlay Hardrack OBS — Twitch Stream Overlay
 
-**Overlay Hardrack OBS** is the personal stream overlay for the Hardrack channel, built as a Nuxt 3
+**Overlay Hardrack OBS** is the personal stream overlay for the Hardrack channel, built as a Nuxt 4
 app that OBS renders as browser sources. Every route is one scene element — the main show layout,
 the camera frame, the chat and screen frames, the "be right back" card, the pre-stream countdown and
 the goodbye screen — and each scene is added to OBS as a Browser Source pointing at that route.
@@ -9,10 +9,10 @@ the goodbye screen — and each scene is added to OBS as a Browser Source pointi
 > `Volveré pronto` are what viewers read, so they keep their Spanish wording. This documentation,
 > the commits and the changelog are in English, per the Lascar workspace rules.
 
-The app renders with SSR and is styled with Tailwind using a dark navy/gold neon palette; the
+The app renders with SSR and is styled with Tailwind 4 using a dark navy/gold neon palette; the
 animated glow comes from the `neonText` and `frame-border` utilities in
-[`assets/css/tailwind.css`](assets/css/tailwind.css). Camera, chat and screen areas are framed
-placeholders — the actual capture lives in OBS, behind or below those frames.
+[`app/assets/css/tailwind.css`](app/assets/css/tailwind.css). Camera, chat and screen areas are
+framed placeholders — the actual capture lives in OBS, behind or below those frames.
 
 ---
 
@@ -65,8 +65,36 @@ small box — nothing scrolls.
 | `Logo/DonWeb`          | Don Web Cloud logo, light variant                                         |
 | `Logo/DonWebInvertido` | Don Web Cloud logo, inverted variant (the one the banner uses)            |
 
-Components come from Nuxt auto-imports; icons are the `nuxt-icon` `<Icon>` component, with the
-aliases (`github`, `twitter`, `menu`, …) declared in [`app.config.ts`](app.config.ts).
+Components come from Nuxt auto-imports; icons are the `@nuxt/icon` `<Icon>` component, with the
+aliases (`github`, `twitter`, `menu`, …) declared in
+[`app/app.config.ts`](app/app.config.ts).
+
+## Project structure
+
+The project uses the Nuxt 4 layout: everything Nuxt renders lives under `app/` (the `srcDir`), while
+server code and static assets stay at the root.
+
+| Path                | Holds                                                                                                    |
+| :------------------ | :------------------------------------------------------------------------------------------------------- |
+| `app/app.vue`       | Root component: `NuxtLayout` + `NuxtPage`                                                                |
+| `app/app.config.ts` | Icon aliases and default icon size                                                                       |
+| `app/assets/css`    | `tailwind.css`: the Tailwind import, the `@theme` palette and the neon utilities                         |
+| `app/components`    | `Banner`, `Cam/Frame`, `Screen/Frame`, `Chat/Frame`, `Social/Section`, `Brand/Title` and the three logos |
+| `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                 |
+| `app/layouts`       | `default` and the full-viewport `main` grid                                                              |
+| `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`, `testing`)        |
+| `server/`           | Nitro routes (`api/`) and the Twitch token service                                                       |
+| `interfaces/`       | TypeScript types shared with the server code                                                             |
+| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                             |
+| `public/`           | Favicon and the logo images the pages reference                                                          |
+| `nuxt.config.ts`    | Modules (`@nuxt/icon`, `@pinia/nuxt`), the Tailwind Vite plugin, `compatibilityDate`, runtime config     |
+
+`~` and `@` point at `app/`, so `~/assets/css/tailwind.css` resolves to `app/assets/css/tailwind.css`.
+`~~` and `@@` point at the project root, which is how `server/` reaches `interfaces/` and `vendors/`.
+
+`nuxt.config.ts` also sets `compatibilityDate`, declares `"type": "module"` in `package.json`, and
+turns Nuxt DevTools off: OBS loads these routes from the dev server too, and the floating DevTools
+badge would land in the captured scene.
 
 ## Server API
 
@@ -103,7 +131,8 @@ bun run dev:http   # Identical to `dev` — both serve plain HTTP
 bun run build      # Production build into .output/
 bun run generate   # Static prerender of every route into .output/public
 bun run preview    # Serve the built output on port 3000
-bun run format     # Prettier over **/*.{ts,vue,js,json,css}
+bun x nuxi typecheck       # Vue + TypeScript check over the whole project
+bun run format     # Prettier over **/*.{ts,vue,js,json,css,md,yml,yaml}
 bun x prettier --check .   # Verify formatting and import order without writing
 ```
 
@@ -115,31 +144,35 @@ Ports, in short:
 | Same, without Portless     | `http://localhost:3001` (fallback port)      |
 | Built output / container   | `http://localhost:3000`                      |
 
-`nuxt dev` ignores Portless's `PORT`, so `nuxt.config.ts` sets
-`devServer.port: Number(process.env.PORT) || 3001`: Portless keeps its own assigned port, and a plain
-`bun x nuxt dev` still lands on 3001.
+Nuxt 4 already honours the `PORT` that Portless assigns, so the dev server lands on Portless's own
+port without help. `nuxt.config.ts` still sets `devServer.port: Number(process.env.PORT) || 3001`,
+which now only pins the fallback: a bare `bun x nuxt dev` (no Portless, no `PORT`) serves on 3001
+instead of Nuxt's default 3000.
 
 ## Formatting
 
 Prettier with the Lascar import ramp: framework/core imports first (`vue`, `pinia`, Nuxt), then
 third-party modules, then internal `~/`, `@/` and relative imports, each group separated by a blank
 line and sorted by length. Configuration lives in [`.prettierrc`](.prettierrc), exclusions in
-[`.prettierignore`](.prettierignore). There is no ESLint step.
+[`.prettierignore`](.prettierignore). `bun run format` covers TypeScript, Vue, JavaScript, JSON, CSS
+and also Markdown and YAML, so the docs and `docker-compose.yml` stay formatted too. There is no
+ESLint step.
 
 ## Tech stack
 
-| Layer           | Technology                                                                                                                                                                         |
-| :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework       | [Nuxt 3.5.2](https://nuxt.com/) (Vue 3, SSR, auto-imports)                                                                                                                         |
-| State           | [Pinia](https://pinia.vuejs.org/) 2.1.3 through `@pinia/nuxt` 0.4.11 — **pinned on purpose**: `@pinia/nuxt` 0.4.11 hardcodes `pinia/dist/pinia.mjs`, which Pinia 4 no longer ships |
-| Styles          | `@nuxtjs/tailwindcss` 6.7.0 with a custom `tailwind.config.js` palette (navy, gold, bone) and neon utilities                                                                       |
-| Icons           | `nuxt-icon` 0.4.1                                                                                                                                                                  |
-| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.3)                                                                                                                                           |
-| Dates           | `dayjs` 1.11.8 (declared; not imported by any source yet)                                                                                                                          |
-| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                               |
-| Local ports     | [Portless](https://portless.org/) `^0.15.6` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                 |
-| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                              |
-| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                           |
+| Layer           | Technology                                                                                                                                                                  |
+| :-------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                           |
+| State           | [Pinia](https://pinia.vuejs.org/) 4.1.0 through `@pinia/nuxt` 1.0.3 (no pin, no store defined yet)                                                                          |
+| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the palette and the neon utilities live in `app/assets/css/tailwind.css` as an `@theme` block |
+| Icons           | `@nuxt/icon` 2.6.5 (Iconify, `mdi:` and `fa:` aliases in `app/app.config.ts`)                                                                                               |
+| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                    |
+| Dates           | `dayjs` 1.11.23 (declared; not imported by any source yet)                                                                                                                  |
+| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 — **pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                              |
+| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                        |
+| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                          |
+| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                       |
+| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                    |
 
 ## Branching and releases
 
@@ -181,11 +214,11 @@ docker build -t hardrack-twitch-overlay .
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                       | Detail                                                                                                                                                      |
-| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/hello` returns 500    | `server/api/hello.ts` is an empty file, so the route has no handler.                                                                                        |
-| Missing `compatibilityDate` | Nitro warns on every dev start and build and falls back to `2024-04-03`.                                                                                    |
-| nginx port mismatch         | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                      |
-| Compose file version        | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                      |
-| Placeholder chat command    | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                              |
-| Unused scaffolding          | `dayjs` is a dependency no file imports, `utils/index.ts` is empty, and Pinia is wired with `imports.dirs: ['stores']` while no `stores/` directory exists. |
+| Issue                    | Detail                                                                                                                                                |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/hello` returns 500 | `server/api/hello.ts` is an empty file, so the route has no handler.                                                                                  |
+| nginx port mismatch      | `nginx/default.conf` listens on `8081`, Compose publishes `80:80`, and `server_name $DOMAIN` is unset.                                                |
+| Compose file version     | `docker-compose.yml` still declares the obsolete `version: '3'` field.                                                                                |
+| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                        |
+| Dev-only error overlay   | Without Twitch credentials `/api/auth/twitch/get-token` fails, so `/testing` shows Nuxt's dev error overlay — that page never reaches OBS.            |
+| Unused scaffolding       | `dayjs` is a dependency no file imports, `app/utils/index.ts` is empty, and `@pinia/nuxt` registers its default `stores/` directory, which is absent. |

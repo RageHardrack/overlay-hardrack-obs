@@ -1,4 +1,4 @@
-import {
+import type {
   TwitchGetRefreshTokenResponse,
   TwitchGetTokenResponse,
 } from '~~/interfaces';

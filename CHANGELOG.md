@@ -18,23 +18,71 @@ All notable changes to this project are documented in this file. The format foll
 - **docs**: rewritten `README.md` covering purpose, the OBS routes, the server API, the environment
   variable names, local development, formatting and the Compose setup, plus this changelog with its
   `[Unreleased]` section.
+- **Nuxt 4 project layout**: `app.vue`, `app.config.ts`, `assets/`, `components/`, `composables/`,
+  `layouts/`, `pages/` and `utils/` moved under `app/`, which is the Nuxt 4 `srcDir`. `server/`,
+  `public/`, `interfaces/` and `vendors/` stay at the root; `~`/`@` now resolve to `app/` and
+  `~~`/`@@` keep resolving to the root, so the server imports are unchanged. `tsconfig.json` now
+  references the generated `app`, `server`, `shared` and `node` projects.
+- **typecheck**: `typescript` and `vue-tsc` are dev dependencies, so `bun x nuxi typecheck` runs in
+  the repo. TypeScript is held at 5.x because `vue-tsc` 3.4.1 still imports `typescript/lib/tsc`,
+  a subpath TypeScript 7 no longer exports.
+- **`compatibilityDate`**: `nuxt.config.ts` pins `2026-12-08`, so Nitro no longer warns and falls
+  back to `2024-04-03`. `package.json` also declares `"type": "module"`, which removes the
+  double-parse warning for the ESM config.
 
 ### Changed
 
+- **dependencies**: every dependency moved to its latest release — `nuxt` 3.5.2 → 4.7.1 (Vue 3.5,
+  Vite 8), `@pinia/nuxt` 0.4.11 → 1.0.3, `pinia` 2.1.3 → 4.1.0, `tailwindcss` 3.x → 4.3.5,
+  `@types/tmi.js` 1.8.3 → 1.8.6, `dayjs` 1.11.8 → 1.11.23, `portless` 0.15.x → 0.19.0,
+  `nuxt-icon` 0.4.1 → `@nuxt/icon` 2.6.5. `tmi.js` 1.8.5, Prettier 3.10.2 and
+  `@trivago/prettier-plugin-sort-imports` 6.1.0 were already current. The only outstanding update
+  is TypeScript 7, blocked by `vue-tsc` (see Added).
+- **Tailwind 4**: `@nuxtjs/tailwindcss` 6.7.0 (Tailwind 3) gave way to `@tailwindcss/vite` 4.3.5 plus
+  `css: ['~/assets/css/tailwind.css']`. The stylesheet replaces the `@tailwind` directives with
+  `@import 'tailwindcss'`, and the palette (`primary`, `electric`, `secondary`, `gold`,
+  `black-coffee`, `bone`), both font families and the `expand` keyframes/animations moved from
+  `tailwind.config.js` into an `@theme` block. Tailwind 4 detects the sources on its own, so the old
+  `content` list and the unused `aspectRatio`/`container` settings are gone. `frame-border`,
+  `neonText` and the `body` gradient stay as plain CSS with the same declarations, so colours,
+  spacing, fonts and shadows render unchanged.
+- **Icons**: `nuxt-icon` was deprecated in favour of `@nuxt/icon`. The `<Icon>` component keeps its
+  name and its `size`/`class` usage; the alias table and the default size (`24px`) moved from
+  `app.config.ts`'s `nuxtIcon` key to `app/app.config.ts`'s `icon` key. `@nuxt/icon` renders through
+  a CSS mask instead of an inline `<svg>`, which is why the two gold social icons differ only in
+  antialiasing.
+- **state management**: the `pinia: { autoImports }` and `imports: { dirs: ['stores'] }` options are
+  gone; `@pinia/nuxt` 1 auto-imports `defineStore`, `storeToRefs`, `usePinia` and `acceptHMRUpdate`
+  and scans its default `stores/` directory by itself. The removed `definePiniaStore` alias was not
+  used anywhere.
+- **countdown**: `useCountdown` starts its interval inside `onMounted`, so it only runs in the
+  browser. Nuxt 4 turns a server-side `setInterval` into a render error, which made `/countdown`
+  answer 500; the countdown still renders `00:00` before the first tick, exactly as before.
+- **DevTools**: `devtools.enabled` is `false`. Nuxt 4 shipped a floating DevTools badge in dev that
+  did not exist in Nuxt 3.5 and would have been captured by OBS when pointing at the dev server.
+- **dev server port**: Nuxt 4 resolves `PORT` on its own, so Portless's assigned port is honoured
+  without the workaround the Nuxt 3 CLI needed. `devServer.port: Number(process.env.PORT) || 3001`
+  stays only as the fallback for a bare `nuxt dev`, which keeps landing on 3001.
+- **server types**: `server/services/twitchServices.ts` imports the Twitch response interfaces with
+  `import type`, because Nuxt 4's generated tsconfig enables `verbatimModuleSyntax`.
+- **formatting**: the `format` glob also covers `*.md`, `*.yml` and `*.yaml`; Prettier reformatted
+  nothing outside those files.
 - **build**: the package manager moves from pnpm to Bun. Adds `bun.lock`, removes `pnpm-lock.yaml`,
   `.npmrc` and `.nvmrc`, replaces the `engines.node: 18.x` constraint with
   `packageManager: bun@1.4.0`, and rewrites the `Dockerfile` on `oven/bun:1.4.0-alpine`
   (`bun install --frozen-lockfile`, `bun run build`, then `bun .output/server/index.mjs` on port
   3000). `docker-compose.yml` and `nginx/default.conf` keep their behavior.
-- **dependencies**: `pinia` is now a direct dependency pinned to `2.1.3`. `@pinia/nuxt` 0.4.11
-  requires `pinia/dist/pinia.mjs`, which Pinia 4 no longer ships; letting Bun resolve the floating
-  `pinia: ">=2.1.0"` range broke the build.
-- **dev server port**: `nuxt.config.ts` sets `devServer.port: Number(process.env.PORT) || 3001`, so
-  the dev server listens on the port Portless assigns it. `nuxi` 3.5.2 ignores `PORT`, so the value
-  is read explicitly; 3001 stays as the fallback without Portless.
 - **sources**: every `.ts`/`.vue`/`.js`/`.json`/`.css` source was reformatted by Prettier (single
   quotes, trailing commas, wrapped long lines). No behavior change.
 
 ### Removed
 
+- `nuxt-icon`, the deprecated module `@nuxt/icon` replaces.
+- `@nuxtjs/tailwindcss`, replaced by `@tailwindcss/vite` and the CSS-first Tailwind 4 setup.
+- `tailwind.config.js`: its palette, fonts and keyframes now live in the `@theme` block of
+  `app/assets/css/tailwind.css`.
+- The `pinia` 2.1.3 pin. `@pinia/nuxt` 1.0.3 ships with Pinia 4, so the old `pinia/dist/pinia.mjs`
+  incompatibility that forced the pin is gone.
+- The `pinia.autoImports` and `imports.dirs: ['stores']` options, superseded by the `@pinia/nuxt` 1
+  defaults.
 - `pnpm-lock.yaml`, `.npmrc` and `.nvmrc`, replaced by `bun.lock` and the `packageManager` field.

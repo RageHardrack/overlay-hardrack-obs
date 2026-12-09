@@ -1,6 +1,7 @@
 {
   "name": "overlay-hardrack-obs",
   "private": true,
+  "type": "module",
   "packageManager": "bun@1.4.0",
   "scripts": {
     "build": "nuxt build",
@@ -9,21 +10,24 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "format": "prettier --write \"**/*.{ts,vue,js,json,css}\""
+    "format": "prettier --write \"**/*.{ts,vue,js,json,css,md,yml,yaml}\""
   },
   "devDependencies": {
-    "@nuxtjs/tailwindcss": "6.7.0",
+    "@nuxt/icon": "2.6.5",
+    "@tailwindcss/vite": "4.3.5",
     "@trivago/prettier-plugin-sort-imports": "^6.1.0",
-    "@types/tmi.js": "1.8.3",
-    "nuxt": "3.5.2",
-    "nuxt-icon": "0.4.1",
-    "portless": "^0.15.6",
-    "prettier": "^3.10.2"
+    "@types/tmi.js": "1.8.6",
+    "nuxt": "4.7.1",
+    "portless": "^0.19.0",
+    "prettier": "^3.10.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vue-tsc": "^3.4.1"
   },
   "dependencies": {
-    "@pinia/nuxt": "0.4.11",
-    "dayjs": "1.11.8",
-    "pinia": "2.1.3",
+    "@pinia/nuxt": "1.0.3",
+    "dayjs": "1.11.23",
+    "pinia": "4.1.0",
     "tmi.js": "1.8.5"
   }
 }
