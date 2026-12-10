@@ -1,3 +1,6 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import {
   hideTokenQuery,
   readLastEventId,
@@ -24,33 +27,12 @@ const UNAVAILABLE = 'The stream feed is unavailable.';
  */
 const PREAMBLE = ': open\n\n';
 
-/** Prepends the preamble and keeps the upstream body otherwise untouched. */
-function withPreamble(
-  body: ReadableStream<Uint8Array>,
-): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  const encoder = new TextEncoder();
-  let opened = false;
-
-  return new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (!opened) {
-        opened = true;
-        controller.enqueue(encoder.encode(PREAMBLE));
-
-        return;
-      }
-
-      return reader.read().then(({ done, value }) => {
-        if (done) controller.close();
-        else controller.enqueue(value);
-      });
-    },
-    cancel(reason) {
-      void reader.cancel(reason);
-    },
-  });
-}
+const SSE_HEADERS: Readonly<Record<string, string>> = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'no-store, no-transform',
+  'x-accel-buffering': 'no',
+  connection: 'keep-alive',
+};
 
 function unavailable() {
   return createError({
@@ -122,13 +104,31 @@ export default defineEventHandler(async (event) => {
     throw unavailable();
   }
 
-  return new Response(withPreamble(upstream.body), {
-    status: 200,
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-store, no-transform',
-      'x-accel-buffering': 'no',
-      connection: 'keep-alive',
-    },
-  });
+  // The response is written here, not returned as a `Response`, so both endings
+  // are explicit: `pipeline` calls `res.end()` when Guilliman closes the body and
+  // destroys the response when the upstream socket dies. Returning a wrapped body
+  // left the consumer stream open on an abrupt upstream death, and a frozen
+  // `EventSource` never reconnects — an OBS scene would stay stuck after a
+  // Guilliman restart until someone reloaded the browser source.
+  event.node.res.writeHead(200, SSE_HEADERS);
+  event.node.res.flushHeaders();
+  event.node.res.write(PREAMBLE);
+
+  try {
+    await pipeline(
+      Readable.fromWeb(
+        upstream.body as unknown as WebReadableStream<Uint8Array>,
+      ),
+      event.node.res,
+    );
+  } catch {
+    // Either Guilliman's socket died mid-frame or the browser left mid-stream.
+    // The pipeline has already torn the response down; this only makes sure the
+    // half-open case cannot survive.
+    if (!event.node.res.writableEnded) event.node.res.destroy();
+
+    if (!controller.signal.aborted) {
+      console.warn('feed.proxy.upstream_closed');
+    }
+  }
 });

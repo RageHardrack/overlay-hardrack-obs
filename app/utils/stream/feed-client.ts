@@ -21,6 +21,8 @@ const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 const JITTER = 0.2;
 const DEFAULT_ERROR_THRESHOLD = 3;
+/** `EventSource.CLOSED`: the browser has given up and will not reconnect. */
+const SOURCE_CLOSED = 2;
 
 export function feedUrl(lastEventId: string | null): string {
   if (lastEventId === null) return FEED_PATH;
@@ -78,6 +80,8 @@ export interface MessageEventLike {
 
 /** The slice of `EventSource` the client uses, so a fake can stand in. */
 export interface EventSourceLike {
+  /** `0` connecting, `1` open, `2` closed; the browser stops retrying at `2`. */
+  readonly readyState?: number;
   close(): void;
   addEventListener(
     type: string,
@@ -210,14 +214,25 @@ export function createFeedClient(options: FeedClientOptions): FeedClient {
     source = current;
 
     current.addEventListener('open', () => {
+      if (source !== current) return;
+
       errors = 0;
       attempt = 0;
       setState({ status: 'connected' });
     });
 
     current.addEventListener('error', () => {
+      if (source !== current) return;
+
+      // A reconnect that answers with a non-200 (a `503` while Guilliman
+      // restarts, which is the production path) closes the EventSource for good:
+      // the browser fires one `error`, sets `readyState` to CLOSED and never
+      // retries. Waiting for three errors would leave the scene frozen, so a
+      // closed source is taken over on the first event.
+      const abandoned = current.readyState === SOURCE_CLOSED;
+
       errors += 1;
-      if (errors < threshold) return;
+      if (!abandoned && errors < threshold) return;
 
       closeSource();
       setState({ status: 'retrying' });

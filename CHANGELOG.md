@@ -119,6 +119,23 @@ be-right-back,goodbye}.vue` and `app/layouts/main.vue`. Their URLs are the `302`
   (`tests/support/feed-harness.ts`) and keep the verifier's reducer probes as
   `tests/stream-reducers.regression.unit.test.ts`.
 
+- **a Guilliman restart froze the overlay instead of reconnecting it**: when the upstream body ended
+  abruptly (Guilliman killed or swapped by Watchtower), the proxy left the browser's response open, so
+  the `EventSource` never saw a close and the scene stayed frozen until the source was reloaded — the
+  F2 end-to-end run caught it. `server/api/stream/feed.get.ts` now writes the response itself and
+  pipes the upstream body with `node:stream/promises.pipeline`: it calls `res.end()` when Guilliman
+  closes the body and destroys the response when the upstream socket dies, so the browser sees the
+  close and reconnects. The preamble, the header set, the early-abort release and the `503` mapping are
+  unchanged.
+- **the feed client never re-created a connection the browser had abandoned**: a reconnect that gets a
+  non-200 answer — a `503` while Guilliman restarts, which is the production path — closes the
+  `EventSource` for good (the browser fires one `error`, sets `readyState` to `CLOSED` and never
+  retries), so waiting for the third error left the scene frozen. The client now takes over on the
+  first `error` when the source is already closed and keeps the 1/2/4/8/16/30 s backoff, one connection
+  at a time. The end-to-end run confirms it: the killed stream reconnects, the client's own requests
+  carry `Last-Event-ID` (`epoch-1-3` in the check), Guilliman answers `resync`, the stale lines are
+  dropped and the new epoch renders without a reload.
+
 ## [0.1.0] - 2026-12-09
 
 First published version: the overlay joins the Lascar workspace, catches up to the stack the other

@@ -23,6 +23,8 @@ type Mode =
   | { readonly kind: 'fail'; readonly status: number }
   | { readonly kind: 'echo-auth' }
   | { readonly kind: 'partial' }
+  | { readonly kind: 'end-after-frames' }
+  | { readonly kind: 'kill' }
   | { readonly kind: 'redirect'; readonly location: string };
 
 export interface FakeUpstream {
@@ -38,6 +40,10 @@ export interface FakeUpstream {
   echoAuthNext(): void;
   /** Writes a truncated frame and ends the response. */
   partialNext(): void;
+  /** Writes one complete frame, then ends the body cleanly. */
+  endAfterFramesNext(): void;
+  /** Writes one complete frame, then kills the socket abruptly. */
+  killNext(): void;
   /** Redirects the next request to `location`. */
   redirectNext(location: string): void;
   emit(frame: string): void;
@@ -118,6 +124,19 @@ export async function startUpstream(): Promise<FakeUpstream> {
       return;
     }
 
+    if (mode?.kind === 'end-after-frames') {
+      response.write('id: e-9\nevent: chat\ndata: {"eventId":"last"}\n\n');
+      response.end();
+      return;
+    }
+
+    if (mode?.kind === 'kill') {
+      response.write('id: e-9\nevent: chat\ndata: {"eventId":"last"}\n\n');
+      // An abrupt death: no FIN, no chunk terminator, no goodbye.
+      response.socket?.destroy();
+      return;
+    }
+
     clients.add(response);
   });
 
@@ -141,6 +160,12 @@ export async function startUpstream(): Promise<FakeUpstream> {
     partialNext() {
       next = { kind: 'partial' };
     },
+    endAfterFramesNext() {
+      next = { kind: 'end-after-frames' };
+    },
+    killNext() {
+      next = { kind: 'kill' };
+    },
     redirectNext(location) {
       next = { kind: 'redirect', location };
     },
@@ -154,12 +179,18 @@ export async function startUpstream(): Promise<FakeUpstream> {
   };
 }
 
+export type StreamEnd = 'end' | 'closed' | 'error';
+
 export interface StreamResponse {
   readonly status: number;
   readonly headers: Record<string, string>;
   text(): string;
   readUntil(needle: string, timeoutMs?: number): Promise<string>;
-  /** Resolves when the upstream ends the response. */
+  /** How the response finished, or `null` while it is still open. */
+  endKind(): StreamEnd | null;
+  /** Resolves with the end kind, or `null` if it is still open at the deadline. */
+  waitEnd(timeoutMs?: number): Promise<StreamEnd | null>;
+  /** Resolves when the response finishes, whatever the reason. */
   done(): Promise<void>;
   abort(): void;
 }
@@ -170,13 +201,18 @@ export function streamRequest(url: string): Promise<StreamResponse> {
     const request = httpRequest(url, { method: 'GET' }, (response) => {
       const chunks: Buffer[] = [];
       let finished = false;
+      let end: StreamEnd | null = null;
+
+      const mark = (kind: StreamEnd) => {
+        if (end === null) end = kind;
+        finished = true;
+      };
 
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      for (const event of ['end', 'close', 'aborted', 'error'] as const) {
-        response.on(event, () => {
-          finished = true;
-        });
-      }
+      response.on('end', () => mark('end'));
+      response.on('close', () => mark('closed'));
+      response.on('aborted', () => mark('closed'));
+      response.on('error', () => mark('error'));
 
       const text = () => Buffer.concat(chunks).toString('utf8');
 
@@ -198,6 +234,14 @@ export function streamRequest(url: string): Promise<StreamResponse> {
           }
 
           return text();
+        },
+        endKind: () => end,
+        async waitEnd(timeoutMs = 2_000) {
+          const deadline = Date.now() + timeoutMs;
+
+          while (!finished && Date.now() < deadline) await Bun.sleep(20);
+
+          return end;
         },
         async done() {
           while (!finished) await Bun.sleep(20);

@@ -334,6 +334,38 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
   );
 
   test(
+    'ends the consumer stream when the upstream body ends (O3c)',
+    { timeout: TIMEOUT_MS },
+    async () => {
+      const upstream = await serveUpstream();
+      const server = await serve(feedEnv(upstream));
+
+      upstream.endAfterFramesNext();
+      const stream = await openStream(`${server.origin}/api/stream/feed`);
+
+      expect(await stream.waitEnd(2_000)).toBe('end');
+      expect(stream.text()).toInclude('event: chat');
+    },
+  );
+
+  test(
+    'ends the consumer stream when the upstream socket dies mid-stream (O3c)',
+    { timeout: TIMEOUT_MS },
+    async () => {
+      const upstream = await serveUpstream();
+      const server = await serve(feedEnv(upstream));
+
+      upstream.killNext();
+      const stream = await openStream(`${server.origin}/api/stream/feed`);
+
+      // The browser only has to see the connection finish: EventSource reports an
+      // error for a closed or aborted stream and reconnects with its stored id.
+      expect(await stream.waitEnd(2_000)).not.toBeNull();
+      expect(stream.text()).toInclude('event: chat');
+    },
+  );
+
+  test(
     'answers 404 on the retired Twitch and chat-bot routes (O3.7)',
     { timeout: TIMEOUT_MS },
     async () => {
