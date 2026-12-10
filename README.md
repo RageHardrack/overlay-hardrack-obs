@@ -255,6 +255,12 @@ NUXT_GUILLIMAN_FEED_URL=http://localhost:3000/api/v1/streaming/feed \
 NUXT_GUILLIMAN_FEED_TOKEN=ovft_local bun run dev
 ```
 
+**Full local end-to-end (Guilliman + this overlay, no Twitch):** the workspace guide
+[`docs/guides/stream-hub-local-testing.md`](../docs/guides/stream-hub-local-testing.md) seeds a local
+provider, connection, ledger and feed token, fires a realistic chat + alerts sequence through
+Guilliman's signed replay path, and lists what to check (`/scenes/games/wow` is the scene that shows
+chat **and** alerts). Use it instead of the fake feed when the widgets need real Guilliman frames.
+
 Without Guilliman, the repository ships a fake feed that speaks the same frames (chat with emotes,
 a sub alert every 12 s, heartbeats):
 
