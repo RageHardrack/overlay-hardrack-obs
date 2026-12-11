@@ -4,13 +4,17 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 import { parseFrame } from '../app/utils/stream/feed-client';
 import type { OverlayServer } from './support/overlay-server';
-import { hasBuild, startOverlayServer } from './support/overlay-server';
 import type { FakeUpstream, StreamResponse } from './support/feed-harness';
 import {
   fireAndForget,
   startUpstream,
   streamRequest,
 } from './support/feed-harness';
+import {
+  hasBuild,
+  startOverlayServer,
+  waitForOutput,
+} from './support/overlay-server';
 import {
   readLastEventId,
   stripTokenQuery,
@@ -286,6 +290,11 @@ describe.skipIf(!hasBuild)('feed proxy', () => {
       expect(body).not.toInclude(TOKEN);
       expect(body).not.toInclude('ovft_upstream_leak');
       expect(body).not.toInclude('upstream secret body');
+      // The log line can reach the child's stderr pipe after the response body.
+      await waitForOutput(
+        () => server.stderr(),
+        (output) => output.includes('401'),
+      );
       expect(server.stderr()).toInclude('401');
       expect(server.stderr()).not.toInclude(TOKEN);
     },

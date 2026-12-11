@@ -14,6 +14,8 @@ export const hasBuild = existsSync(OUTPUT_ENTRY);
 
 const LISTENING = /Listening on http:\/\/127\.0\.0\.1:(\d+)/;
 const START_TIMEOUT_MS = 45_000;
+/** How long a suite waits for a log line the server writes after a response. */
+const OUTPUT_WAIT_MS = 3_000;
 /** A port in a `data-region` list, so the readiness probe asks a real scene. */
 const READY_PATH = '/scenes/just-chatting/default';
 
@@ -39,6 +41,25 @@ export function cleanEnv(
   env.NUXT_GUILLIMAN_FEED_TOKEN = '';
 
   return { ...env, ...overrides };
+}
+
+/**
+ * Waits for a log line to reach the child's stream before a suite reads it.
+ *
+ * The server writes `status=<n>` to stderr while answering, and the browser
+ * already holds that response, so reading `stderr()` once right after the fetch
+ * races the pipe: it usually wins locally and can lose on a slow CI runner.
+ * Polling with a bounded deadline closes the race without softening the
+ * assertion that follows.
+ */
+export async function waitForOutput(
+  read: () => string,
+  predicate: (output: string) => boolean,
+  timeoutMs = OUTPUT_WAIT_MS,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (!predicate(read()) && Date.now() < deadline) await Bun.sleep(20);
 }
 
 async function drain(

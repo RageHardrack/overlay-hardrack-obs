@@ -1,13 +1,17 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 
 import type { OverlayServer } from './support/overlay-server';
-import { hasBuild, startOverlayServer } from './support/overlay-server';
 import type { FakeUpstream, StreamResponse } from './support/feed-harness';
 import {
   fireAndForget,
   startUpstream,
   streamRequest,
 } from './support/feed-harness';
+import {
+  hasBuild,
+  startOverlayServer,
+  waitForOutput,
+} from './support/overlay-server';
 
 /**
  * The proxy's adversarial surface, ported from the independent verifier's
@@ -202,6 +206,13 @@ describe.skipIf(!hasBuild)('feed proxy hardening', () => {
         });
         // The upstream's own response headers are never copied to the browser.
         expect(response.headers.get('x-echo-auth')).toBeNull();
+        // The log line names the upstream status, but it travels through the
+        // child's stderr pipe and can land after the HTTP response, so wait for
+        // it instead of racing the pipe.
+        await waitForOutput(
+          () => server.stderr(),
+          (output) => output.includes(`status=${status}`),
+        );
         expect({
           status,
           namesStatus: server.stderr().includes(`status=${status}`),
