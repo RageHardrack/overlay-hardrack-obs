@@ -1,16 +1,18 @@
 # Overlay Hardrack OBS — Twitch Stream Overlay
 
 **Overlay Hardrack OBS** is the personal stream overlay for the Hardrack channel, built as a Nuxt 4
-app that OBS renders as browser sources. Every route is one scene element — the main show layout,
-the camera frame, the chat and screen frames, the "be right back" card, the pre-stream countdown and
-the goodbye screen — and each scene is added to OBS as a Browser Source pointing at that route.
+app that OBS renders as browser sources. Every scene is one route, and every route renders one
+**stage**: a fixed 1920×1080 canvas whose seven named regions (sponsor header, title, camera, screen,
+chat, alerts, social) are placed by a three-layer configuration (base → topic → layout), so adding a
+game is one file.
 
 > **The on-stream copy stays in Spanish.** Headings such as `El Stream empieza en:` or
 > `Volveré pronto` are what viewers read, so they keep their Spanish wording. This documentation,
 > the commits and the changelog are in English, per the Lascar workspace rules.
 
-The app renders with SSR and is styled with Tailwind 4 using a dark navy/gold neon palette; the
-animated glow comes from the `neonText` and `frame-border` utilities in
+The app renders with SSR and is styled with Tailwind 4 using the brand's semantic dark palette (the
+Blog redesign's tokens: canvas `#0E1218`, surfaces `#161C24`, text `#F1EFEA`, gold `#E8C86B` and
+`#D4AF37`); the animated glow comes from the `neonText` and `frame-border` utilities in
 [`app/assets/css/tailwind.css`](app/assets/css/tailwind.css). Camera, chat and screen areas are
 framed placeholders — the actual capture lives in OBS, behind or below those frames.
 
@@ -38,54 +40,169 @@ Prerequisites:
 
 ## Scenes in OBS (routes)
 
-Add each route as its own Browser Source. The `main` layout fills the viewport (a six-row, full
-height grid with `overflow: hidden`), so give the source the resolution of your scene rather than a
-small box — nothing scrolls.
+Every scene is a Browser Source pointing at one route. Set the source to **1920×1080** (16:9): the
+stage is a fixed canvas scaled by `min(viewport / canvas)`, so at that size it renders at scale 1 and
+any other size scales uniformly instead of reflowing. The canvas is letterboxed by OBS, never cropped.
 
-| Route            | Use in OBS                 | What it shows                                                                              |
-| :--------------- | :------------------------- | :----------------------------------------------------------------------------------------- |
-| `/`              | Full-screen starting scene | Channel banner plus a full-width, full-height camera frame                                 |
-| `/main-show`     | Main live scene            | Banner, header camera frame, 21:9 screen frame, chat frame, footer with the social handles |
-| `/countdown`     | Pre-stream countdown       | Banner and a five-minute countdown (`El Stream empieza en:`) driven by `useCountdown`      |
-| `/be-right-back` | Short break                | Banner and the `Volveré pronto` card                                                       |
-| `/goodbye`       | End of stream              | Banner and `El Stream ha finalizado: / ¡Muchas gracias a todos!`                           |
+| Route                           | Use in OBS                 | What it shows                                                                                 |
+| :------------------------------ | :------------------------- | :-------------------------------------------------------------------------------------------- |
+| `/scenes/just-chatting/default` | Main live scene            | Sponsor header, header camera, 21:9 screen, chat column, social footer                        |
+| `/scenes/games/wow`             | World of Warcraft          | Main composition with the camera bottom-left (provisional)                                    |
+| `/scenes/games/lol`             | League of Legends          | Main composition with the camera bottom-right (provisional)                                   |
+| `/scenes/session/starting`      | Full-screen starting scene | Sponsor header plus a full-width, full-height camera frame                                    |
+| `/scenes/session/countdown`     | Pre-stream countdown       | Sponsor header and a five-minute countdown (`El Stream empieza en:`) driven by `useCountdown` |
+| `/scenes/session/be-right-back` | Short break                | Sponsor header and the `Volveré pronto` card                                                  |
+| `/scenes/session/goodbye`       | End of stream              | Sponsor header and `El Stream ha finalizado: / ¡Muchas gracias a todos!`                      |
+
+### Legacy URLs
+
+The route names changed when the stage arrived. The old names are `302` aliases (a `routeRules` entry
+in [`nuxt.config.ts`](nuxt.config.ts)), so a Browser Source built before the change keeps working and
+rolling back to `0.1.0` stays cheap:
+
+| Legacy route     | `302` to                        |
+| :--------------- | :------------------------------ |
+| `/`              | `/scenes/session/starting`      |
+| `/main-show`     | `/scenes/just-chatting/default` |
+| `/countdown`     | `/scenes/session/countdown`     |
+| `/be-right-back` | `/scenes/session/be-right-back` |
+| `/goodbye`       | `/scenes/session/goodbye`       |
+
+### Regions
+
+One stage renders seven named regions, in a paint order fixed in code (`REGION_ORDER` in
+[`app/utils/scene/types.ts`](app/utils/scene/types.ts)): `screen`, `camera`, `chat`, `alerts`,
+`social`, `sponsors`, `title`. Each region is an absolutely positioned box in canvas pixels, and a
+hidden region is absent from the DOM, not hidden with CSS.
+
+| Region     | Element   | Renders                                                                    |
+| :--------- | :-------- | :------------------------------------------------------------------------- |
+| `sponsors` | `header`  | Hardrack mark and wordmark plus the Don Web Cloud logo                     |
+| `title`    | `section` | Scene copy from [`app/scenes/copy.ts`](app/scenes/copy.ts), optional clock |
+| `camera`   | `section` | Framed, translucent placeholder; OBS composites the camera behind it       |
+| `screen`   | `section` | Framed, translucent placeholder with an optional aspect (21:9 today)       |
+| `chat`     | `aside`   | The framed chat column                                                     |
+| `alerts`   | `aside`   | The alert card stack                                                       |
+| `social`   | `footer`  | GitHub and Twitter handles with icons                                      |
+
+### Layers: base → topic → layout
+
+A scene is `<topic>/<layout>` and its configuration is three files merged left to right: the complete
+base, the topic layer and the layout layer. A layer names only what it changes; plain objects merge
+recursively and arrays are replaced wholesale.
+
+```text
+app/scenes/
+  base.ts                        complete configuration every scene starts from
+  copy.ts                        Spanish scene copy, by `CopyId`
+  registry.ts                    path discovery (import.meta.glob) + resolver
+  just-chatting/topic.ts         chat column and chat behaviour
+  just-chatting/default.ts       the main show composition
+  games/topic.ts                 main composition, taller chat, alerts top-centre
+  games/wow.ts                   camera bottom-left (provisional)
+  games/lol.ts                   camera bottom-right (provisional)
+  session/topic.ts               empty: lifecycle scenes inherit the base
+  session/{starting,countdown,be-right-back,goodbye}.ts   copy and which region shows
+```
+
+Geometry is canvas pixels; the 32 px `safeInset` of `base.ts` is today's `p-8`, and a rect outside
+the safe area is rejected. `app/utils/scene/` holds the framework-free half (`types`, `merge`,
+`guard`, `registry`, `regions`, `scale`), which is what `bun test` exercises.
+
+### Adding a game layout
+
+1. Create `app/scenes/games/<game>.ts` with a default-exported `SceneLayer` naming only the deltas:
+
+   ```ts
+   import type { SceneLayer } from '../../utils/scene/types';
+
+   const game: SceneLayer = {
+     regions: { camera: { rect: { x: 32, y: 700, w: 560, h: 316 } } },
+   };
+
+   export default game;
+   ```
+
+2. That is the whole change: the `import.meta.glob` in
+   [`app/scenes/registry.ts`](app/scenes/registry.ts) picks the file up, the runtime guard validates
+   the resolved configuration, and `/scenes/games/<game>` answers `200`. No registry edit, no page,
+   no route rule.
+
+A file that starts with `_` is reserved for shared modules and never becomes a scene, and the base
+and the `games` topic are inherited, so an empty layer renders the topic verbatim.
+
+## Palette
+
+The palette is the Blog redesign's thirteen semantic roles with their **dark** values, declared once
+in the `@theme static` block of [`app/assets/css/tailwind.css`](app/assets/css/tailwind.css). There
+are no light values and no `prefers-color-scheme`: an OBS browser source must never follow a system
+preference, and the overlay always sits on video.
+
+| Token                     | Value     | Role                                  |
+| :------------------------ | :-------- | :------------------------------------ |
+| `--color-canvas`          | `#0e1218` | Page background, painted by the stage |
+| `--color-surface`         | `#161c24` | Cards, frames (`bg-surface/80`)       |
+| `--color-surface-muted`   | `#1e262f` | Hover fills                           |
+| `--color-content`         | `#f1efea` | Primary text, frame borders           |
+| `--color-content-muted`   | `#b4bcc7` | Secondary text                        |
+| `--color-line`            | `#2a333d` | Borders, dividers                     |
+| `--color-brand`           | `#16202e` | Brand surface                         |
+| `--color-brand-contrast`  | `#f5f3ed` | Text on a brand surface               |
+| `--color-accent`          | `#e8c86b` | Accent and halo, AA-safe on dark      |
+| `--color-accent-strong`   | `#d4af37` | Raw brand gold (icons, mark)          |
+| `--color-accent-contrast` | `#241c05` | Text on an accent fill                |
+| `--color-link`            | `#9ec1ff` | Links                                 |
+| `--color-focus`           | `#e8c86b` | Focus ring                            |
+
+No component declares a colour literal: utilities use the roles, and `.frame-border` / `.neonText`
+keep the geometry of `0.1.0` (4 px border, `inset 0 0 5px` and `0 0 10px` glow, the eight
+text-shadow offsets `7 10 21 42 82 92 102 151` px) with the colours swapped for `content` and
+`accent`. `@theme static` matters: Tailwind 4 tree-shakes unused theme variables, and the whole scale
+has to stay available so a Blog or Tique component remains paste-ready.
 
 ## Components
 
-| Component              | Role                                                                      |
-| :--------------------- | :------------------------------------------------------------------------ |
-| `Banner`               | Header strip: Hardrack mark plus the Don Web Cloud logo                   |
-| `Cam/Frame`            | Empty framed box where OBS places the camera                              |
-| `Screen/Frame`         | Empty 21:9 framed box for the game or desktop capture                     |
-| `Chat/Frame`           | Empty framed box that sits behind the OBS chat source                     |
-| `Social/Section`       | GitHub (`RageHardrack`) and Twitter (`@dragon_azul93`) handles with icons |
-| `Logo/Hardrack`        | Round gold mark around `public/img/logo.png`                              |
-| `Logo/DonWebInvertido` | Don Web Cloud logo the banner shows                                       |
+| Component              | Role                                                                 |
+| :--------------------- | :------------------------------------------------------------------- |
+| `Scene/Stage`          | The single root: canvas, scale, background, paint order              |
+| `Scene/Region`         | Absolute-rect shell; the only component that carries a style binding |
+| `Region/Sponsors`      | Sponsor header (mark, wordmark, sponsor logo)                        |
+| `Region/Title`         | Scene copy and the countdown clock                                   |
+| `Region/Camera`        | Camera placeholder                                                   |
+| `Region/Screen`        | Capture placeholder with an optional aspect                          |
+| `Region/Chat`          | Chat column                                                          |
+| `Region/Alerts`        | Alert card stack                                                     |
+| `Region/Social`        | Footer handles                                                       |
+| `Logo/Hardrack`        | Round gold mark around `public/img/logo.png`                         |
+| `Logo/DonWebInvertido` | Don Web Cloud logo the header shows                                  |
 
-Components come from Nuxt auto-imports; icons are the `@nuxt/icon` `<Icon>` component, with the
-two aliases the pages use (`github`, `twitter`) declared in
-[`app/app.config.ts`](app/app.config.ts).
+Components are presentation-only: they receive the resolved `SceneConfig` and render. Every rule
+(merge, guard, geometry, scale) lives in framework-free TypeScript under `app/utils/`. Components
+come from Nuxt auto-imports; icons are the `@nuxt/icon` `<Icon>` component, with the two aliases the
+scenes use (`github`, `twitter`) declared in [`app/app.config.ts`](app/app.config.ts).
 
 ## Project structure
 
 The project uses the Nuxt 4 layout: everything Nuxt renders lives under `app/` (the `srcDir`), while
 server code and static assets stay at the root.
 
-| Path                | Holds                                                                                                                      |
-| :------------------ | :------------------------------------------------------------------------------------------------------------------------- |
-| `app/app.vue`       | Root component: `NuxtLayout` + `NuxtPage`                                                                                  |
-| `app/app.config.ts` | The two icon aliases and the default icon size                                                                             |
-| `app/assets/css`    | `tailwind.css`: the Tailwind import, the `@theme` palette and the neon utilities                                           |
-| `app/components`    | `Banner`, `Cam/Frame`, `Screen/Frame`, `Chat/Frame`, `Social/Section` and the `Logo/Hardrack`/`Logo/DonWebInvertido` marks |
-| `app/composables`   | `useCountdown` (a client-side interval started on mount)                                                                   |
-| `app/layouts`       | The full-viewport `main` grid every page uses                                                                              |
-| `app/pages`         | One file per OBS scene (`index`, `main-show`, `countdown`, `be-right-back`, `goodbye`)                                     |
-| `server/`           | Nitro routes (`api/`), the API key guard (`middleware/`) and its pure helpers (`utils/apiKey.ts`)                          |
-| `interfaces/`       | TypeScript types shared with the server code                                                                               |
-| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                                               |
-| `tests/`            | `bun test` suite: unit tests for the API key helpers plus HTTP checks against a built `.output/`                           |
-| `public/`           | Favicon and the logo images the pages reference                                                                            |
-| `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `compatibilityDate`, runtime config                                      |
+| Path                | Holds                                                                                                               |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------ |
+| `app/app.vue`       | Root component: `NuxtPage` (the stage is the root, so there is no page layout)                                      |
+| `app/app.config.ts` | The two icon aliases and the default icon size                                                                      |
+| `app/assets/css`    | `tailwind.css`: the Tailwind import, the semantic palette, the type scale, `.frame-border`, `.neonText`, `.capture` |
+| `app/components`    | `Scene/Stage`, `Scene/Region`, the seven `Region/*` bodies and the two `Logo/*` marks                               |
+| `app/composables`   | `useSceneConfig` (route → resolved config), `useStageScale` (viewport → scale), `useCountdown`                      |
+| `app/pages`         | `scenes/[topic]/[layout].vue`, the only scene route (the legacy URLs are `routeRules` aliases)                      |
+| `app/scenes`        | The three-layer configuration: `base.ts`, `copy.ts`, `registry.ts` and one folder per topic                         |
+| `app/utils/scene`   | Framework-free layer logic: `types`, `merge`, `guard`, `registry`, `regions`, `scale`                               |
+| `app/utils/stream`  | Feed types (the closed alert-kind union); the client and reducers arrive with the feed                              |
+| `server/`           | Nitro routes (`api/`), the API key guard (`middleware/`) and its pure helpers (`utils/apiKey.ts`)                   |
+| `interfaces/`       | TypeScript types shared with the server code                                                                        |
+| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                                        |
+| `tests/`            | `bun test` suites: scene layer logic, palette and HTTP checks against a built `.output/`                            |
+| `public/`           | Favicon and the logo images the scenes reference                                                                    |
+| `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `routeRules` aliases, `compatibilityDate`, runtime config         |
 
 `~` and `@` point at `app/`, so `~/assets/css/tailwind.css` resolves to `app/assets/css/tailwind.css`.
 `~~` and `@@` point at the project root, which is how `server/` reaches `interfaces/` and `vendors/`.
@@ -211,13 +328,22 @@ instead of Nuxt's default 3000.
 
 ## Tests
 
-`bun test` runs three suites (42 tests) with Bun's built-in runner, no extra dependency:
+`bun test` runs ten suites (111 tests) with Bun's built-in runner, no extra dependency. The scene and
+palette suites are pure — they import framework-free modules by path — and the HTTP suites spawn the
+built server, so `bun run build` has to run first (which is why CI runs `bun test` after the build).
 
-| File                               | What it checks                                                                                                                                                                                                                                                                                                                                                  |
-| :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/api-key.unit.test.ts`       | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                                                                                                        |
-| `tests/api-key.http.test.ts`       | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, 503 when `NUXT_OVERLAY_API_KEY` is empty, and that no error body echoes the key (`?key=` is stripped from the reported URL). Skips when `.output/` is missing — run `bun run build` first. |
-| `tests/api-key.guard.http.test.ts` | Adversarial probes: encoded, double-slash, dot-segment and wrong-case path tricks never reach an `/api` handler without the key, non-GET methods are guarded, only the first `?key=` counts, `NUXT_TWITCH_OAUTH_URL` really configures the token request, and no key value ever reaches the server error log.                                                   |
+| File                                | What it checks                                                                                                                                                                                                                                                                                                                                                  |
+| :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/api-key.unit.test.ts`        | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                                                                                                        |
+| `tests/api-key.http.test.ts`        | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, 503 when `NUXT_OVERLAY_API_KEY` is empty, and that no error body echoes the key (`?key=` is stripped from the reported URL). Skips when `.output/` is missing — run `bun run build` first. |
+| `tests/api-key.guard.http.test.ts`  | Adversarial probes: encoded, double-slash, dot-segment and wrong-case path tricks never reach an `/api` handler without the key, non-GET methods are guarded, only the first `?key=` counts, `NUXT_TWITCH_OAUTH_URL` really configures the token request, and no key value ever reaches the server error log.                                                   |
+| `tests/scene-merge.unit.test.ts`    | Every row of the merge table: layer order, recursive object merge, array replacement, `undefined` inheritance, primitive and `null` replacement, purity.                                                                                                                                                                                                        |
+| `tests/scene-guard.unit.test.ts`    | Every rejection of the runtime guard (identity, canvas, safe inset, region keys, element and enum unions, rect bounds, ranges, alert kinds) plus the acceptance of all seven shipped scenes.                                                                                                                                                                    |
+| `tests/scene-registry.unit.test.ts` | `collect()` derives topic and layout from the path and never offers `topic.ts` as a layout; `resolveScene` resolves the shipped pairs, answers `null` for unknown ones, and a new layout is one file.                                                                                                                                                           |
+| `tests/scene-parity.unit.test.ts`   | Table P: the measured 0.1.0 boxes of every scene route within 0.5 px, the 21:9 capture derivation, `scaleFor` and the visible-region order.                                                                                                                                                                                                                     |
+| `tests/scene-routes.http.test.ts`   | The built server: seven scene routes answer 200 with only their visible regions, the five legacy routes answer 302 with the alias location, an unknown pair answers 404.                                                                                                                                                                                        |
+| `tests/palette.unit.test.ts`        | The thirteen semantic tokens with their dark values, no retired colour, no `prefers-color-scheme`, and the geometry of `.frame-border`/`.neonText` (O1.2).                                                                                                                                                                                                      |
+| `tests/palette.build.test.ts`       | The built stylesheet: the thirteen tokens are present, the decoration keeps its 4 px/5 px/10 px geometry, and no file under `.output/` carries a retired colour (O1.1).                                                                                                                                                                                         |
 
 The two HTTP suites never send a valid key to `/api/chat-bot/init` and blank every `NUXT_TWITCH_*`
 variable before spawning, so a test run cannot touch Twitch or a real deployment.
@@ -233,18 +359,18 @@ ESLint step.
 
 ## Tech stack
 
-| Layer           | Technology                                                                                                                                                                                                                                                 |
-| :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                                                                                          |
-| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the `@theme` block in `app/assets/css/tailwind.css` holds the three colours the utilities use (`gold`, `black-coffee`, `bone`), the two font families and the neon utilities |
-| Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                                                                                                    |
-| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                                                                                                   |
-| Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                                                                                                     |
-| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                                                                        |
-| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                                                                                       |
-| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                                                                                         |
-| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                                                                                                      |
-| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                                                                                                   |
+| Layer           | Technology                                                                                                                                                                                                                                      |
+| :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                                                                               |
+| Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the `@theme static` block in `app/assets/css/tailwind.css` holds the thirteen semantic colour roles, the two font families, the type scale and the neon utilities |
+| Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                                                                                         |
+| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                                                                                        |
+| Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                                                                                          |
+| Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                                                             |
+| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                                                                            |
+| Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                                                                              |
+| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                                                                                           |
+| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                                                                                        |
 
 ## Branching and releases
 
