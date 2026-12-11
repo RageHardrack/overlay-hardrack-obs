@@ -4,7 +4,8 @@
 app that OBS renders as browser sources. Every scene is one route, and every route renders one
 **stage**: a fixed 1920×1080 canvas whose seven named regions (sponsor header, title, camera, screen,
 chat, alerts, social) are placed by a three-layer configuration (base → topic → layout), so adding a
-game is one file.
+game is one file. The overlay is a **display client**: it holds no platform credential and renders
+chat and alerts from Guilliman's server-sent-events feed through its own Nitro proxy.
 
 > **The on-stream copy stays in Spanish.** Headings such as `El Stream empieza en:` or
 > `Volveré pronto` are what viewers read, so they keep their Spanish wording. This documentation,
@@ -170,14 +171,17 @@ has to stay available so a Blog or Tique component remains paste-ready.
 | `Region/Title`         | Scene copy and the countdown clock                                   |
 | `Region/Camera`        | Camera placeholder                                                   |
 | `Region/Screen`        | Capture placeholder with an optional aspect                          |
-| `Region/Chat`          | Chat column                                                          |
-| `Region/Alerts`        | Alert card stack                                                     |
+| `Region/Chat`          | Chat column; wires the feed to `Chat/List`                           |
+| `Region/Alerts`        | Alert rect; wires the queue to `Alert/Toast`                         |
+| `Chat/List`            | Presentational chat list: badge, author colour, emote images         |
+| `Alert/Toast`          | Presentational alert card: kind label, actor, amount/tier/message    |
 | `Region/Social`        | Footer handles                                                       |
 | `Logo/Hardrack`        | Round gold mark around `public/img/logo.png`                         |
 | `Logo/DonWebInvertido` | Don Web Cloud logo the header shows                                  |
 
 Components are presentation-only: they receive the resolved `SceneConfig` and render. Every rule
-(merge, guard, geometry, scale) lives in framework-free TypeScript under `app/utils/`. Components
+(merge, guard, geometry, scale, chat buffering, alert queueing, emote slicing, reconnection) lives
+in framework-free TypeScript under `app/utils/`. Components
 come from Nuxt auto-imports; icons are the `@nuxt/icon` `<Icon>` component, with the two aliases the
 scenes use (`github`, `twitter`) declared in [`app/app.config.ts`](app/app.config.ts).
 
@@ -186,118 +190,113 @@ scenes use (`github`, `twitter`) declared in [`app/app.config.ts`](app/app.confi
 The project uses the Nuxt 4 layout: everything Nuxt renders lives under `app/` (the `srcDir`), while
 server code and static assets stay at the root.
 
-| Path                | Holds                                                                                                               |
-| :------------------ | :------------------------------------------------------------------------------------------------------------------ |
-| `app/app.vue`       | Root component: `NuxtPage` (the stage is the root, so there is no page layout)                                      |
-| `app/app.config.ts` | The two icon aliases and the default icon size                                                                      |
-| `app/assets/css`    | `tailwind.css`: the Tailwind import, the semantic palette, the type scale, `.frame-border`, `.neonText`, `.capture` |
-| `app/components`    | `Scene/Stage`, `Scene/Region`, the seven `Region/*` bodies and the two `Logo/*` marks                               |
-| `app/composables`   | `useSceneConfig` (route → resolved config), `useStageScale` (viewport → scale), `useCountdown`                      |
-| `app/pages`         | `scenes/[topic]/[layout].vue`, the only scene route (the legacy URLs are `routeRules` aliases)                      |
-| `app/scenes`        | The three-layer configuration: `base.ts`, `copy.ts`, `registry.ts` and one folder per topic                         |
-| `app/utils/scene`   | Framework-free layer logic: `types`, `merge`, `guard`, `registry`, `regions`, `scale`                               |
-| `app/utils/stream`  | Feed types (the closed alert-kind union); the client and reducers arrive with the feed                              |
-| `server/`           | Nitro routes (`api/`), the API key guard (`middleware/`) and its pure helpers (`utils/apiKey.ts`)                   |
-| `interfaces/`       | TypeScript types shared with the server code                                                                        |
-| `vendors/`          | `tmi.js` wrapper used by the chat-bot routes                                                                        |
-| `tests/`            | `bun test` suites: scene layer logic, palette and HTTP checks against a built `.output/`                            |
-| `public/`           | Favicon and the logo images the scenes reference                                                                    |
-| `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `routeRules` aliases, `compatibilityDate`, runtime config         |
+| Path                | Holds                                                                                                                                |
+| :------------------ | :----------------------------------------------------------------------------------------------------------------------------------- |
+| `app/app.vue`       | Root component: `NuxtPage` (the stage is the root, so there is no page layout)                                                       |
+| `app/app.config.ts` | The two icon aliases and the default icon size                                                                                       |
+| `app/assets/css`    | `tailwind.css`: the Tailwind import, the semantic palette, the type scale, `.frame-border`, `.neonText`, `.capture`                  |
+| `app/components`    | `Scene/Stage`, `Scene/Region`, the seven `Region/*` bodies and the two `Logo/*` marks                                                |
+| `app/composables`   | `useSceneConfig` (route → resolved config), `useStageScale` (viewport → scale), `useStreamFeed` (one SSE connection), `useCountdown` |
+| `app/pages`         | `scenes/[topic]/[layout].vue`, the only scene route (the legacy URLs are `routeRules` aliases)                                       |
+| `app/scenes`        | The three-layer configuration: `base.ts`, `copy.ts`, `registry.ts` and one folder per topic                                          |
+| `app/utils/scene`   | Framework-free layer logic: `types`, `merge`, `guard`, `registry`, `regions`, `scale`                                                |
+| `app/utils/stream`  | Feed types, `chat-buffer`, `alert-queue`, `emotes` and `feed-client`: the framework-free display logic                               |
+| `scripts/`          | `fake-feed.ts`: a local SSE fake of Guilliman's feed, for development only (excluded from the image)                                 |
+| `server/`           | The Nitro feed proxy (`api/stream/feed.get.ts`) and its pure helpers (`utils/feed.ts`)                                               |
+| `tests/`            | `bun test` suites: scene and stream logic, palette and HTTP checks against a built `.output/`                                        |
+| `public/`           | Favicon and the logo images the scenes reference                                                                                     |
+| `nuxt.config.ts`    | Modules (`@nuxt/icon`), the Tailwind Vite plugin, `routeRules` aliases, `compatibilityDate`, runtime config                          |
 
 `~` and `@` point at `app/`, so `~/assets/css/tailwind.css` resolves to `app/assets/css/tailwind.css`.
-`~~` and `@@` point at the project root, which is how `server/` reaches `interfaces/` and `vendors/`.
+`~~` and `@@` point at the project root, which is how `server/` reaches `server/utils/feed.ts`.
 
 `nuxt.config.ts` also sets `compatibilityDate`, declares `"type": "module"` in `package.json`, and
 turns Nuxt DevTools off: OBS loads these routes from the dev server too, and the floating DevTools
 badge would land in the captured scene.
 
-## Server API
+## The stream feed (data path)
 
-Server routes under `server/`:
+The overlay does not talk to Twitch. Guilliman owns every platform credential and publishes one
+server-sent-events feed; the overlay only displays it (S2). Two pieces make that work:
 
-| Method + route                   | What it does                                                                                                       |
-| :------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| `GET /api/auth/twitch/get-token` | Requests a Twitch app access token (`grant_type=client_credentials`) with the client id and secret.                |
-| `GET /api/chat-bot/init`         | Connects `tmi.js` to the `hardrack` channel and registers a message handler; answers `Bot activado correctamente`. |
-| `GET /api/chat-bot/stop`         | Disconnects the chat client; answers `Bot desactivado correctamente`.                                              |
+```text
+browser (EventSource)  ->  GET /api/stream/feed   (Nitro proxy, holds the token)
+                                        |
+                                        v
+                          GET ${NUXT_GUILLIMAN_FEED_URL}   (Guilliman, Bearer ovft_…)
 
-`server/services/twitchServices.ts` holds the token client and `vendors/tmi.ts` wraps `tmi.js` as a
-class with a single exported `TmiClient` instance (channel `hardrack`). The chat handler only knows
-`!dice`, and its reply is still a placeholder string.
-
-Without the three `NUXT_TWITCH_*` variables below, `get-token` answers 500 with a generic message
-naming them (no credentials, no token URL); nothing in the OBS scenes depends on it.
-
-### The API is closed by default
-
-The overlay is publicly reachable, so **every route under `/api/` requires a shared secret**
-(`NUXT_OVERLAY_API_KEY`). The OBS pages stay public — only `/api/*` is checked, so no Browser Source
-needs a key.
-
-`server/middleware/api-key-guard.ts` runs before every request, lets non `/api/` paths through, and
-compares the key the caller sent with the configured one through `crypto.timingSafeEqual` on
-equal-length byte buffers (`server/utils/apiKey.ts`). The key is accepted in three carriers, in this
-order of precedence:
-
-| Where                          | How                                      |
-| :----------------------------- | :--------------------------------------- |
-| `x-overlay-key` header         | `curl -H "x-overlay-key: $KEY" …`        |
-| `Authorization: Bearer` header | `curl -H "Authorization: Bearer $KEY" …` |
-| `key` query parameter          | `curl "…/api/chat-bot/stop?key=$KEY"`    |
-
-```bash
-# Start the chat bot, then stop it again (key in a variable, never in git)
-curl -H "x-overlay-key: $NUXT_OVERLAY_API_KEY" https://overlay.dragon-azul.dev/api/chat-bot/init
-curl -H "x-overlay-key: $NUXT_OVERLAY_API_KEY" https://overlay.dragon-azul.dev/api/chat-bot/stop
+chat frames   -> app/utils/stream/chat-buffer.ts  -> Chat/List.vue      (chat region)
+alert frames  -> app/utils/stream/alert-queue.ts  -> Alert/Toast.vue    (alerts region)
+status/heartbeat -> connection state (never rendered)
 ```
 
-| Situation                                  | Status | Answer                                                      |
-| :----------------------------------------- | :----- | :---------------------------------------------------------- |
-| Key missing, wrong, or of the wrong length | `401`  | `Unauthorized` and a message naming the three key carriers  |
-| `NUXT_OVERLAY_API_KEY` not set at runtime  | `503`  | `Service Unavailable`: the API fails closed instead of open |
-| Key correct                                | route  | The route's usual JSON                                      |
+| Piece                                   | What it does                                                                                                                                                                                                  |
+| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/api/stream/feed.get.ts`         | Same-origin SSE proxy: sends the token upstream, forwards `Last-Event-ID`, pipes the body unbuffered, aborts the upstream when the client leaves.                                                             |
+| `server/utils/feed.ts`                  | Pure helpers: `readLastEventId` (only `<epoch>-<seq>` is forwarded), `upstreamHeaders`, `stripTokenQuery` (a `?token=` never reaches a log line).                                                             |
+| `server/middleware/hide-token-query.ts` | URL hygiene for every request: the proxy continues with the token stripped, and any other URL that arrives with one is redirected to its clean form, so the value cannot surface in a 404 body or a log line. |
+| `app/composables/useStreamFeed.ts`      | One `EventSource` per document, module-scope state, resume from `ovl:feed:last-event-id`, the 1/2/4/8/16/30 s backoff after three failures, teardown when the tab hides or unloads.                           |
+| `app/utils/stream/chat-buffer.ts`       | Pure reducer: cap at `maxLines`, drop a replayed line, coalesce consecutive messages, split emote ranges.                                                                                                     |
+| `app/utils/stream/alert-queue.ts`       | Pure reducer: dedupe on `(platform, eventId)` for five minutes, one visible alert, TTL per item, bounded queue.                                                                                               |
+| `app/utils/stream/emotes.ts`            | `emoteUrl(platform, id, scale)`: the Twitch CDN URL, or `null` so the emote name renders as text (Kick and YouTube).                                                                                          |
 
-The guard never logs the key and never echoes it back. As soon as it reads the key it removes every
-`key` query parameter from the request the rest of the server sees, so a `?key=` value cannot
-reappear in an error body, an error log line or a handler (`stripApiKeyQuery` in
-`server/utils/apiKey.ts`). Any failure inside the Twitch token service becomes a controlled 500 with
-a generic message for the same reason: the caught fetch error carries the token request query, which
-includes `client_secret`.
+The proxy **fails closed**: with `NUXT_GUILLIMAN_FEED_URL` or `NUXT_GUILLIMAN_FEED_TOKEN` unset it
+answers `503` before any `fetch`, so a deployment without the feed still renders every scene — the
+chat frame simply keeps its box with zero lines. An upstream `401`/`403`/`429` becomes the same
+fixed `503` body (the upstream body and the token are never echoed) and one log line names the
+status.
 
-Prefer the header over `?key=`: a key in a URL also lands in browser history, proxy logs and
-referrers. Reach the API over HTTPS only.
+### Running against a local feed
+
+With Guilliman running locally, point the proxy at its feed:
+
+```bash
+NUXT_GUILLIMAN_FEED_URL=http://localhost:3000/api/v1/streaming/feed \
+NUXT_GUILLIMAN_FEED_TOKEN=ovft_local bun run dev
+```
+
+**Full local end-to-end (Guilliman + this overlay, no Twitch):** the workspace guide
+[`docs/guides/stream-hub-local-testing.md`](../docs/guides/stream-hub-local-testing.md) seeds a local
+provider, connection, ledger and feed token, fires a realistic chat + alerts sequence through
+Guilliman's signed replay path, and lists what to check (`/scenes/games/wow` is the scene that shows
+chat **and** alerts). Use it instead of the fake feed when the widgets need real Guilliman frames.
+
+Without Guilliman, the repository ships a fake feed that speaks the same frames (chat with emotes,
+a sub alert every 12 s, heartbeats):
+
+```bash
+bun scripts/fake-feed.ts                      # http://127.0.0.1:4010/api/v1/streaming/feed
+NUXT_GUILLIMAN_FEED_URL=http://127.0.0.1:4010/api/v1/streaming/feed \
+NUXT_GUILLIMAN_FEED_TOKEN=ovft_local_fake bun run dev
+```
+
+Open `/scenes/games/wow` to watch both widgets at once (the `just-chatting` layouts keep the alerts
+region hidden until a layout reveals it). The script is a development aid: it ignores the token and
+`Last-Event-ID`, and it is excluded from the image by `.dockerignore`.
 
 ## Environment variables
 
-Set these as names only — values belong in an untracked `.env` (already gitignored) or in the
-runtime environment, never in git:
+Set these as names only — values belong in an untracked environment file (already gitignored) or in
+the runtime environment, never in git:
 
-| Name                        | Used by                           | Purpose                                                   |
-| :-------------------------- | :-------------------------------- | :-------------------------------------------------------- |
-| `NUXT_OVERLAY_API_KEY`      | `server/middleware/api-key-guard` | Shared secret every `/api/*` route requires               |
-| `NUXT_TWITCH_CLIENT_ID`     | `server/services/twitchServices`  | Twitch application client id                              |
-| `NUXT_TWITCH_CLIENT_SECRET` | `server/services/twitchServices`  | Twitch application client secret                          |
-| `NUXT_TWITCH_OAUTH_URL`     | `server/services/twitchServices`  | Full URL of the Twitch token endpoint the server posts to |
+| Name                        | Used by                         | Purpose                                                                   |
+| :-------------------------- | :------------------------------ | :------------------------------------------------------------------------ |
+| `NUXT_GUILLIMAN_FEED_URL`   | `server/api/stream/feed.get.ts` | The **full** feed URL, e.g. `http://guilliman:3000/api/v1/streaming/feed` |
+| `NUXT_GUILLIMAN_FEED_TOKEN` | `server/api/stream/feed.get.ts` | The `ovft_…` overlay token; it never reaches the browser                  |
 
-The `NUXT_` prefix is Nuxt's runtime-config override convention: `NUXT_TWITCH_CLIENT_ID` fills
-`runtimeConfig.twitchClientId`, `NUXT_OVERLAY_API_KEY` fills `runtimeConfig.overlayApiKey`, and so
-on. Only keys declared in `nuxt.config.ts` can be overridden.
+The `NUXT_` prefix is Nuxt's runtime-config override convention: `NUXT_GUILLIMAN_FEED_URL` fills
+`runtimeConfig.guillimanFeedUrl` and `NUXT_GUILLIMAN_FEED_TOKEN` fills
+`runtimeConfig.guillimanFeedToken`. Both are **private**: nothing is declared under
+`runtimeConfig.public`, so neither value can be serialised into a page. Only keys declared in
+`nuxt.config.ts` can be overridden.
 
-The token endpoint key is spelled `twitchOauthUrl`, not `twitchOAuthUrl`. Nitro derives the
-environment name with `snakeCase`, which splits `OAuth` into `O_AUTH`: with camel-cased `OAuth` the
-key would only honour `NUXT_TWITCH_O_AUTH_URL` and silently ignore the documented name.
+`nuxt.config.ts` declares both with an **empty default** on purpose: the values are read when the
+server starts, not when the bundle is built, so the CI-built GHCR image takes them from the
+deployment environment. The overlay holds **no platform credential** — no Twitch client id, secret
+or OAuth URL — because the feed token is read-only, revocable and lives in Guilliman's database.
 
-`nuxt.config.ts` declares all four with an **empty default** on purpose. The values are read when
-the server starts, not when the bundle is built, which is what the CI-built GHCR image needs: it is
-built without secrets and receives them from the deployment environment. Reading
-`process.env.TWITCH_*` in `nuxt.config.ts` inlined whatever the build machine happened to have, so
-the shipped image carried empty (or wrong) credentials. The bare `TWITCH_CLIENT_ID`,
-`TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL` and `OVERLAY_API_KEY` spellings are **not** read any
-more — use the `NUXT_` names, or nothing is configured. The root Lascar Compose file does exactly
-that mapping from its own `.env` names (see [Deployment](#production-the-lascar-vps)).
-
-The OBS scenes render without any of these. The Twitch routes need the three Twitch values; every
-`/api/*` route needs `NUXT_OVERLAY_API_KEY` and answers 503 without it.
+The OBS scenes render without either value; the feed proxy answers `503` and the widgets stay
+empty.
 
 ## Commands
 
@@ -305,7 +304,8 @@ The OBS scenes render without any of these. The Twitch routes need the three Twi
 bun run dev        # Dev server behind Portless (plain HTTP, port 1355)
 bun run dev:http   # Identical to `dev` — both serve plain HTTP
 bun run build      # Production build into .output/
-bun test           # Unit tests for the API key helpers + HTTP checks against .output/
+bun test           # Pure suites + HTTP checks against the built .output/
+bun scripts/fake-feed.ts   # A local fake of Guilliman's feed (development only)
 bun run generate   # Static prerender of every route into .output/public
 bun run preview    # Serve the built output on port 3000
 bun x nuxi typecheck       # Vue + TypeScript check over the whole project
@@ -328,25 +328,33 @@ instead of Nuxt's default 3000.
 
 ## Tests
 
-`bun test` runs ten suites (111 tests) with Bun's built-in runner, no extra dependency. The scene and
-palette suites are pure — they import framework-free modules by path — and the HTTP suites spawn the
-built server, so `bun run build` has to run first (which is why CI runs `bun test` after the build).
+`bun test` runs fifteen files (170 tests) with Bun's built-in runner, no extra dependency. The scene,
+stream and palette suites are pure — they import framework-free modules by path — and the HTTP
+suites spawn the built server, so `bun run build` has to run first (which is why CI runs `bun test`
+after the build). `tests/support/overlay-server.ts` spawns the server with `PORT=0` and reads the
+port Nitro prints, so no suite reserves a port and races for it; `tests/support/feed-harness.ts`
+holds the fake upstream and the streaming client both proxy suites share.
 
-| File                                | What it checks                                                                                                                                                                                                                                                                                                                                                  |
-| :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/api-key.unit.test.ts`        | `server/utils/apiKey.ts` directly: key extraction (header, Bearer, query, precedence, blank values), constant-time comparison (wrong key, wrong length, empty configured key) and the `/api` path scope.                                                                                                                                                        |
-| `tests/api-key.http.test.ts`        | A real server: spawns `node .output/server/index.mjs` on a free port and asserts 200 on the OBS pages, 401 without/with a wrong key, 200 with header/Bearer/`?key=`, 503 when `NUXT_OVERLAY_API_KEY` is empty, and that no error body echoes the key (`?key=` is stripped from the reported URL). Skips when `.output/` is missing — run `bun run build` first. |
-| `tests/api-key.guard.http.test.ts`  | Adversarial probes: encoded, double-slash, dot-segment and wrong-case path tricks never reach an `/api` handler without the key, non-GET methods are guarded, only the first `?key=` counts, `NUXT_TWITCH_OAUTH_URL` really configures the token request, and no key value ever reaches the server error log.                                                   |
-| `tests/scene-merge.unit.test.ts`    | Every row of the merge table: layer order, recursive object merge, array replacement, `undefined` inheritance, primitive and `null` replacement, purity.                                                                                                                                                                                                        |
-| `tests/scene-guard.unit.test.ts`    | Every rejection of the runtime guard (identity, canvas, safe inset, region keys, element and enum unions, rect bounds, ranges, alert kinds) plus the acceptance of all seven shipped scenes.                                                                                                                                                                    |
-| `tests/scene-registry.unit.test.ts` | `collect()` derives topic and layout from the path and never offers `topic.ts` as a layout; `resolveScene` resolves the shipped pairs, answers `null` for unknown ones, and a new layout is one file.                                                                                                                                                           |
-| `tests/scene-parity.unit.test.ts`   | Table P: the measured 0.1.0 boxes of every scene route within 0.5 px, the 21:9 capture derivation, `scaleFor` and the visible-region order.                                                                                                                                                                                                                     |
-| `tests/scene-routes.http.test.ts`   | The built server: seven scene routes answer 200 with only their visible regions, the five legacy routes answer 302 with the alias location, an unknown pair answers 404.                                                                                                                                                                                        |
-| `tests/palette.unit.test.ts`        | The thirteen semantic tokens with their dark values, no retired colour, no `prefers-color-scheme`, and the geometry of `.frame-border`/`.neonText` (O1.2).                                                                                                                                                                                                      |
-| `tests/palette.build.test.ts`       | The built stylesheet: the thirteen tokens are present, the decoration keeps its 4 px/5 px/10 px geometry, and no file under `.output/` carries a retired colour (O1.1).                                                                                                                                                                                         |
+| File                                            | What it checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/feed-proxy.http.test.ts`                 | The proxy against a `node:http` fake upstream: `503` when unconfigured, the streaming headers, chat and alert frames forwarded byte for byte, `Last-Event-ID` forwarded only for a valid id, `?token=` never echoed or forwarded, an upstream `401` mapped to a `503` with no secret in the body or the log, the upstream aborted when the client disconnects, the retired routes answering `404`, and no token or upstream URL in `.output/public`. Also unit-tests `stripTokenQuery`, `readLastEventId` and `upstreamHeaders`. |
+| `tests/stream-chat-buffer.unit.test.ts`         | Cap, ordering, replay dedupe, author coalescing and emote slicing (adjacent emotes, an emoji shifting the offsets, out-of-range and overlapping ranges falling back to text).                                                                                                                                                                                                                                                                                                                                                    |
+| `tests/stream-alert-queue.unit.test.ts`         | Dedupe on `(platform, eventId)` with the five-minute TTL and the 200-entry cap, one visible alert, TTL promotion, bounded queue, kind filtering and `unknown` rendering.                                                                                                                                                                                                                                                                                                                                                         |
+| `tests/stream-emotes.unit.test.ts`              | The Twitch CDN URL per scale, the `null` fallback for Kick/YouTube, and id encoding.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `tests/stream-feed-client.unit.test.ts`         | `feedUrl`, `nextRetryMs` (1/2/4/8/16/30 s with jitter bounds), `parseFrame` for the four frames plus an unknown one, and the client driven by a fake `EventSource`: listeners, error counting, re-creation, resume from the stored id, `resync` clearing it, and `stop` cancelling a pending retry.                                                                                                                                                                                                                              |
+| `tests/stream-colors.unit.test.ts`              | The author-colour guard: the four CSS hex lengths (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`) pass, everything else (`red`, `rgb(…)`, a five-digit hex, surrounding whitespace, an embedded newline) answers `null`.                                                                                                                                                                                                                                                                                                               |
+| `tests/stream-reducers.regression.unit.test.ts` | The independent verifier's chat-buffer, alert-queue and emote probes, kept verbatim as a regression suite (cap boundary, replay identity, surrogate-pair offsets, overlapping ranges, queue limit, TTL promotion, kind filtering).                                                                                                                                                                                                                                                                                               |
+| `tests/feed-proxy-hardening.http.test.ts`       | The proxy's adversarial surface: arbitrary query parameters never forwarded, `Last-Event-ID` injection and repeats dropped, path tricks unable to change the upstream target, every upstream failure status mapped to the same fixed `503` with no header echo, a truncated frame ending the response, a cross-origin redirect without the token, and no `?token=` echo even on a 404.                                                                                                                                           |
+| `tests/scene-merge.unit.test.ts`                | Every row of the merge table: layer order, recursive object merge, array replacement, `undefined` inheritance, primitive and `null` replacement, purity.                                                                                                                                                                                                                                                                                                                                                                         |
+| `tests/scene-guard.unit.test.ts`                | Every rejection of the runtime guard (identity, canvas, safe inset, region keys, element and enum unions, rect bounds, ranges, alert kinds) plus the acceptance of all seven shipped scenes.                                                                                                                                                                                                                                                                                                                                     |
+| `tests/scene-registry.unit.test.ts`             | `collect()` derives topic and layout from the path and never offers `topic.ts` as a layout; `resolveScene` resolves the shipped pairs, answers `null` for unknown ones, and a new layout is one file.                                                                                                                                                                                                                                                                                                                            |
+| `tests/scene-parity.unit.test.ts`               | Table P: the measured 0.1.0 boxes of every scene route within 0.5 px, the 21:9 capture derivation, `scaleFor` and the visible-region order.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `tests/scene-routes.http.test.ts`               | The built server: seven scene routes answer 200 with only their visible regions, the five legacy routes answer 302 with the alias location, an unknown pair answers 404.                                                                                                                                                                                                                                                                                                                                                         |
+| `tests/palette.unit.test.ts`                    | The thirteen semantic tokens with their dark values, no retired colour, no `prefers-color-scheme`, and the geometry of `.frame-border`/`.neonText` (O1.2).                                                                                                                                                                                                                                                                                                                                                                       |
+| `tests/palette.build.test.ts`                   | The built stylesheet: the thirteen tokens are present, the decoration keeps its 4 px/5 px/10 px geometry, and no file under `.output/` carries a retired colour (O1.1).                                                                                                                                                                                                                                                                                                                                                          |
 
-The two HTTP suites never send a valid key to `/api/chat-bot/init` and blank every `NUXT_TWITCH_*`
-variable before spawning, so a test run cannot touch Twitch or a real deployment.
+The HTTP suites blank `NUXT_GUILLIMAN_FEED_URL` and `NUXT_GUILLIMAN_FEED_TOKEN` before spawning and
+point the proxy at a local fake, so a test run can never reach a real feed or a real deployment.
 
 ## Formatting
 
@@ -364,7 +372,7 @@ ESLint step.
 | Framework       | [Nuxt 4.7.1](https://nuxt.com/) (Vue 3.5, Vite 8, Nitro 2, SSR, auto-imports, `app/` as `srcDir`)                                                                                                                                               |
 | Styles          | [Tailwind CSS](https://tailwindcss.com/) 4.3.5 via `@tailwindcss/vite` 4.3.5; the `@theme static` block in `app/assets/css/tailwind.css` holds the thirteen semantic colour roles, the two font families, the type scale and the neon utilities |
 | Icons           | `@nuxt/icon` 2.6.5 (Iconify, the `github` and `twitter` aliases in `app/app.config.ts`)                                                                                                                                                         |
-| Twitch chat     | `tmi.js` 1.8.5 (+ `@types/tmi.js` 1.8.6)                                                                                                                                                                                                        |
+| Stream feed     | Guilliman's SSE feed through the Nitro proxy; `EventSource` in the browser, no client library, no platform SDK                                                                                                                                  |
 | Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                                                                                          |
 | Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                                                             |
 | Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                                                                            |
@@ -385,7 +393,9 @@ The project follows GitFlow with two long-lived branches:
   then merged back into `dev`.
 - Nothing reaches `main` except through a release PR — never push to it directly.
 - Changes are collected in the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). A release
-  moves those entries under `## [X.Y.Z] - YYYY-MM-DD`; no version has been released yet.
+  moves those entries under `## [X.Y.Z] - YYYY-MM-DD`. `0.1.0` is dated there and waits for its
+  release PR; this release (the stage, the feed client and the palette) is still `[Unreleased]`, so
+  nothing past `0.1.0` is deployed yet.
 
 ### Continuous integration and releases
 
@@ -410,14 +420,15 @@ Three pieces drive the container setup:
 - [`Dockerfile`](Dockerfile): three `oven/bun:1.4.0-alpine` stages — install with
   `bun install --frozen-lockfile`, build with `bun run build`, then run the Nitro server with
   `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user. It is built without
-  any secret: the four `NUXT_*` variables are read when the server starts, not when it builds.
+  any secret: the two `NUXT_GUILLIMAN_*` variables are read when the server starts, not when it
+  builds.
 - [`docker-compose.yml`](docker-compose.yml): one `overlay` service that builds that Dockerfile,
-  publishes `3000:3000` and forwards `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`,
-  `NUXT_TWITCH_OAUTH_URL` and `NUXT_OVERLAY_API_KEY` from the untracked `.env` next to it (or from
-  the shell). It has no `version:` field and no nginx sidecar.
+  publishes `3000:3000` and forwards `NUXT_GUILLIMAN_FEED_URL` and `NUXT_GUILLIMAN_FEED_TOKEN` from
+  the untracked environment file next to it (or from the shell). It has no `version:` field and no
+  nginx sidecar.
 - [`.github/workflows/`](.github/workflows): `ci.yml`, `release-check.yml` and `release.yml`.
 
-Run it locally with the four names in an untracked `.env` beside `docker-compose.yml`:
+Run it locally with the two names in an untracked `.env` beside `docker-compose.yml`:
 
 ```bash
 docker compose up --build   # http://localhost:3000
@@ -442,11 +453,10 @@ runs the image as the `overlay` service on the `lascar-network` and declares `VI
 `LETSENCRYPT_HOST`, so the shared `nginx-proxy` and `acme-companion` front it at
 `https://overlay.dragon-azul.dev` with a Let's Encrypt certificate.
 
-> The root Compose file owns the runtime environment: it maps its own `.env` names
-> `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `TWITCH_OAUTH_URL` and `OVERLAY_API_KEY` to the
-> container's `NUXT_TWITCH_CLIENT_ID`, `NUXT_TWITCH_CLIENT_SECRET`, `NUXT_TWITCH_OAUTH_URL` and
-> `NUXT_OVERLAY_API_KEY`, which is what Nitro resolves at boot. Inside the container only the
-> `NUXT_` names matter.
+> The root Compose file owns the runtime environment: it maps its own `OVERLAY_FEED_TOKEN` (and the
+> feed URL) to the container's `NUXT_GUILLIMAN_FEED_TOKEN` and `NUXT_GUILLIMAN_FEED_URL`, which is
+> what Nitro resolves at boot. Inside the container only the `NUXT_` names matter. Nothing else is
+> passed: the overlay holds no platform credential.
 
 The Discord changelog runs through Guilliman, the workspace service: add a GitHub webhook on this
 repository for the `workflow_run` and `release` events, pointing at
@@ -459,8 +469,7 @@ it needs no code change: it does not filter webhooks by repository, and it sends
 
 Found while importing the project into the Lascar workspace; deliberately left unfixed here.
 
-| Issue                    | Detail                                                                                                                                                                                                                                                  |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Placeholder chat command | The `!dice` reply is the literal string `You rolled a $hello`.                                                                                                                                                                                          |
-| Missing font face        | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title. |
-| `dayjs` not imported     | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                           |
+| Issue                | Detail                                                                                                                                                                                                                                                  |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Missing font face    | `font-metalick` resolves to the `Metalick` family, which no `@font-face` declares, so the banner title renders with the browser default font. The token stays on purpose: removing it drops the `font-metalick` utility and changes the rendered title. |
+| `dayjs` not imported | The dependency is declared on purpose, kept for future date handling; nothing imports it yet.                                                                                                                                                           |

@@ -1,19 +1,14 @@
-import { existsSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'bun:test';
+
+import type { OverlayServer } from './support/overlay-server';
+import { hasBuild, startOverlayServer } from './support/overlay-server';
 
 /**
  * O2.2 and O2.3 against the built server: the seven scene routes answer 200
  * with only their visible regions, the five legacy routes answer 302 to their
  * replacement, and an unknown pair answers 404.
  */
-const OUTPUT_ENTRY = '.output/server/index.mjs';
-const START_TIMEOUT_MS = 45_000;
-const hasBuild = existsSync(OUTPUT_ENTRY);
-
-interface RunningServer {
-  readonly origin: string;
-  stop(): Promise<void>;
-}
+const TIMEOUT_MS = 30_000;
 
 const ALIASES: ReadonlyArray<readonly [string, string]> = [
   ['/', '/scenes/session/starting'],
@@ -38,72 +33,13 @@ function regionsOf(html: string): string[] {
   return [...html.matchAll(/data-region="([^"]+)"/g)].map((match) => match[1]!);
 }
 
-async function reservePort(): Promise<number> {
-  const probe = Bun.serve({
-    port: 0,
-    fetch: () => new Response(null, { status: 204 }),
-  });
-  const port = probe.port;
-  await probe.stop(true);
-  return port;
+const servers: OverlayServer[] = [];
+
+async function serve(): Promise<OverlayServer> {
+  const server = await startOverlayServer();
+  servers.push(server);
+  return server;
 }
-
-async function startServer(): Promise<RunningServer> {
-  const port = await reservePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[name] = value;
-  }
-  // Never let a developer machine reach a real deployment from a test run.
-  for (const name of [
-    'NUXT_TWITCH_CLIENT_ID',
-    'NUXT_TWITCH_CLIENT_SECRET',
-    'NUXT_TWITCH_OAUTH_URL',
-    'NUXT_OVERLAY_API_KEY',
-    'NUXT_GUILLIMAN_FEED_URL',
-    'NUXT_GUILLIMAN_FEED_TOKEN',
-  ]) {
-    env[name] = '';
-  }
-
-  const child = Bun.spawn(['node', OUTPUT_ENTRY], {
-    env: { ...env, PORT: String(port), HOST: '127.0.0.1' },
-    stdout: 'ignore',
-    stderr: 'ignore',
-  });
-
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  let lastError = 'server never answered';
-
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`server exited with code ${child.exitCode}`);
-    }
-    try {
-      const response = await fetch(`${origin}/scenes/session/starting`);
-      if (response.status === 200) {
-        return {
-          origin,
-          stop: async () => {
-            child.kill();
-            await child.exited;
-          },
-        };
-      }
-      lastError = `GET /scenes/session/starting answered ${response.status}`;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-    }
-    await Bun.sleep(100);
-  }
-
-  child.kill();
-  await child.exited;
-  throw new Error(`server did not start on ${origin}: ${lastError}`);
-}
-
-const servers: RunningServer[] = [];
 
 afterAll(async () => {
   for (const server of servers) await server.stop();
@@ -113,14 +49,14 @@ describe.skipIf(!hasBuild)('scene routes', () => {
   let origin = '';
 
   test(
-    'starts the built server',
+    'starts the built server on the port it reports',
+    { timeout: TIMEOUT_MS },
     async () => {
-      const server = await startServer();
-      servers.push(server);
+      const server = await serve();
       origin = server.origin;
       expect(origin).toStartWith('http://127.0.0.1:');
+      expect(server.stdout()).toInclude('Listening on http://127.0.0.1:');
     },
-    { timeout: START_TIMEOUT_MS },
   );
 
   test('every scene route answers 200', async () => {

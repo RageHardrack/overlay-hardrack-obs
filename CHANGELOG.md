@@ -4,88 +4,137 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+The release that turns the overlay into a display client of Guilliman's stream hub: one fixed stage
+with topic layouts on the brand's dark palette, chat and alerts rendered from a single
+server-sent-events feed, and no platform credential of its own.
+
 ### Added
 
-- **one stage, seven named regions (S4)**: every scene now renders `Scene/Stage`, a fixed 1920×1080
-  canvas (`transform: scale(min(vw/1920, vh/1080))`, `transform-origin: top left`, overflowing
-  hidden) instead of a viewport-filling grid. Inside it, `Scene/Region` places seven absolute boxes —
-  `sponsors`, `title`, `camera`, `screen`, `chat`, `alerts`, `social` — each rendered by its own
-  presentation component. Paint order is fixed in code (`REGION_ORDER`), hidden regions are absent
-  from the DOM, and `background: 'canvas'` paints `--color-canvas` while `'transparent'` lets OBS
-  alpha show through. `useStageScale` keeps the scale reactive on resize; the arithmetic lives in the
-  pure `scaleFor`.
-- **three-layer scene configuration (S3)**: a scene is `<topic>/<layout>` and resolves as the merge of
-  a complete `app/scenes/base.ts`, a topic layer and a layout layer. `app/utils/scene/` holds the
-  framework-free half — `mergeScene` (objects merge recursively, arrays are replaced, `undefined`
-  inherits, primitives replace, no input is mutated), `assertSceneConfig` (the only path from
-  `unknown` to `SceneConfig`: identity, canvas, safe inset, region keys, element/enum unions, rect
-  bounds, ranges and the closed alert-kind union, with a deep frozen result) and `collect`/
-  `resolveScene` (the path is the registration). Layers shipped: `just-chatting/topic` +
-  `just-chatting/default`, `games/topic` + `games/wow` + `games/lol` (provisional values, per S3/Q2)
-  and the empty `session/topic` plus `session/{starting,countdown,be-right-back,goodbye}`.
-- **`/scenes/[topic]/[layout]`**: one scene route instead of five pages. `useSceneConfig` resolves the
-  pair and throws a `404` for an unknown topic or layout, so a mistyped OBS URL is a visible 404
-  instead of an empty scene. Adding a game is one file in `app/scenes/games/` — the `import.meta.glob`
-  in `app/scenes/registry.ts` picks it up with no registry edit, no page and no route rule.
-- **`302` aliases for the old routes**: `/`, `/main-show`, `/countdown`, `/be-right-back` and
-  `/goodbye` are `routeRules` redirects to their scene route, so the OBS scene collection built on
-  `0.1.0` keeps working and rolling back stays cheap (D9).
-- **scene tests**: `bun test` grows from three suites to ten (111 tests) without a new dependency:
-  merge semantics, guard rejections, path discovery and resolution, table-P parity with the measured
-  `0.1.0` boxes (0.5 px tolerance) plus the 21:9 derivation and `scaleFor`, the palette (source and
-  built stylesheet) and an HTTP suite that asserts the seven scene routes answer `200` with only
-  their visible regions, the five legacy routes answer `302`, and an unknown pair answers `404`.
+- **One stage, seven named regions (S4)**: every scene renders `Scene/Stage`, a fixed 1920×1080
+  canvas (`transform: scale(min(vw/1920, vh/1080))`, origin top-left, overflow hidden) and
+  `Scene/Region` places seven absolute boxes — `sponsors`, `title`, `camera`, `screen`, `chat`,
+  `alerts`, `social` — each with its own presentation component. Paint order is fixed in code
+  (`REGION_ORDER`), a hidden region is absent from the DOM, `background: 'canvas'` paints
+  `--color-canvas` and `'transparent'` lets OBS alpha through, and `useStageScale` keeps the scale
+  reactive through the pure `scaleFor`.
+- **Topic layouts (S3)**: a scene is `/scenes/<topic>/<layout>` and resolves as the merge of a
+  complete `app/scenes/base.ts`, a topic layer and a layout layer. The framework-free half lives in
+  `app/utils/scene/`: `mergeScene` (objects merge recursively, arrays replace, `undefined` inherits,
+  nothing is mutated), `assertSceneConfig` (the only path from `unknown` to `SceneConfig`, with the
+  closed alert-kind union and a deep-frozen result) and `collect`/`resolveScene` (the path is the
+  registration). Shipped: `just-chatting` (the main composition), `games/wow` and `games/lol`
+  (provisional camera corners), and the lifecycle layouts `session/{starting,countdown,
+be-right-back,goodbye}`. Adding a game is one file — no registry edit, no page, no route rule.
+- **`302` aliases for the pre-stage URLs**: `/`, `/main-show`, `/countdown`, `/be-right-back` and
+  `/goodbye` redirect to their scene routes, so an OBS scene collection built on `0.1.0` keeps
+  working and rolling back stays cheap.
+- **Display-only stream feed (S2)**: the overlay stopped owning Twitch and displays Guilliman's SSE
+  feed. `server/api/stream/feed.get.ts` is a same-origin Nitro proxy that sends
+  `Authorization: Bearer <ovft_…>`, forwards a valid `Last-Event-ID`, pipes the body unbuffered,
+  aborts the upstream when the client leaves and answers a fixed `503` before any `fetch` when the
+  feed is not configured; `server/utils/feed.ts` holds the pure helpers
+  (`readLastEventId`, `upstreamHeaders`, `stripTokenQuery`, `hideTokenQuery`), and
+  `server/middleware/hide-token-query.ts` keeps a `?token=` out of every error body and log line.
+- **Feed client and reducers**: `useStreamFeed` keeps one `EventSource` per document, resumes from
+  `ovl:feed:last-event-id`, retries on the 1/2/4/8/16/30 s schedule with ±20 % jitter after three
+  failures, clears the stored id on `status { resync: true }`, closes while the tab is hidden and
+  never renders an error. The logic is framework-free: `chat-buffer.ts` (cap, replay dedupe, author
+  coalescing, emote ranges), `alert-queue.ts` (5-minute dedupe on `(platform, eventId)`, one visible
+  alert, TTL, bounded queue, kind filter), `emotes.ts` (Twitch CDN, `null` so Kick/YouTube render as
+  text), `colors.ts` and `feed-client.ts`.
+- **Chat and alert widgets**: `Chat/List.vue` (platform badge, author colour only when it is a valid
+  CSS hex, emote images with a text fallback, highlighted lines) and `Alert/Toast.vue` (one card per
+  alert with an exhaustive Spanish `AlertKind` label map, actor, amount, tier/count and message),
+  wired into the chat and alert regions.
+- **`scripts/fake-feed.ts`**: a dependency-free local fake of Guilliman's feed (chat with emotes, a
+  sub alert every 12 s, heartbeats, the `status` frame) so the overlay can be developed and reviewed
+  before the API ships; development only, excluded from the image.
+- **Tests**: `bun test` finishes this release at **15 files / 170 tests** with no extra dependency —
+  scene merge/guard/registry/parity, the palette (source and built stylesheet), the stream reducers
+  and feed client (fake `EventSource`), the author-colour guard, the independent verifier's reducer
+  probes as a regression suite, and two HTTP suites that run the built server against a `node:http`
+  fake upstream (frames byte for byte, `Last-Event-ID` forwarding, `?token=` never echoed, the
+  abort on client disconnect, the `503` mapping, the retired routes answering `404`).
 
 ### Changed
 
-- **brand palette (S5, S8)**: the three `0.1.0` colours (`gold`, `black-coffee`, `bone`) and the
-  opaque blue `body` gradient give way to the Blog redesign's thirteen semantic roles with their dark
+- **Brand palette (S5, S8)**: the three `0.1.0` colours (`gold`, `black-coffee`, `bone`) and the
+  opaque blue gradient give way to the Blog redesign's thirteen semantic roles with their dark
   values — canvas `#0E1218`, surface `#161C24`, surface-muted `#1E262F`, content `#F1EFEA`,
   content-muted `#B4BCC7`, line `#2A333D`, brand `#16202E`, brand-contrast `#F5F3ED`, accent
-  `#E8C86B`, accent-strong `#D4AF37`, accent-contrast `#241C05`, link `#9EC1FF` and focus `#E8C86B`.
-  The `@theme` block is `static`, because Tailwind 4 tree-shakes theme variables no utility uses and
-  the whole scale has to stay available. There is no `prefers-color-scheme` block and no light value:
-  an OBS browser source never follows a system preference. `body` is now transparent and uninset, and
-  the stage paints the canvas.
-- **decoration keeps its geometry**: `.frame-border` still declares the 4 px border, the
-  `inset 0 0 5px` and `0 0 10px` shadows, and `.neonText` still carries the eight text-shadow offsets
-  `7 10 21 42 82 92 102 151` px; only the colours move to roles (`content` for the border and the
-  core halo, `accent` for the outer glow, replacing `white` and `#5271ff`). Camera and screen frames
-  fill with `bg-surface/80`, the chat column with `bg-surface/50`, the social labels with
-  `text-content` and the icons with `text-accent-strong`.
-- **typography**: the Blog type scale at its clamp maxima (`hero` 3rem, `display` 4.25rem, `title`
-  2.5rem, `heading` 1.375rem, `subheading` 1.125rem, `body` 1rem, `small` 0.875rem, `eyebrow`
-  0.75rem) replaces the ad-hoc `text-5xl` sizes. Scene copy keeps `leading-none`, because the legacy
-  `text-5xl` line height was 1 and the `hero` token's line height is 1.1.
-- **`app/app.vue`**: renders `NuxtPage` alone. The stage is the root, so a page layout has nothing
-  left to own and the `main` layout is removed with the pages that used it (see Removed).
-- **enforced geometry**: every region rect is validated against the canvas and the `safeInset` (32 px,
-  today's `p-8`), with float bounds compared at 0.001 px of slack, so a layout cannot bleed into the
-  encoder's overscan by accident.
-- **sponsor strip alignment on the session scenes**: `0.1.0` centred the header on `/main-show` (a
-  flex wrapper stretched it) but left it top-aligned on `/`, `/countdown`, `/be-right-back` and
-  `/goodbye` (a block wrapper kept it at its content height), so one region component could not
-  reproduce both. The header is now centred in every scene, which leaves `/main-show` — today's
-  `/scenes/just-chatting/default` — pixel-identical and moves the header content of the four session
-  scenes down by 39.5 px inside an unchanged 149.33 px strip. It is the only geometry change of the
-  refactor that is not a colour, and it is reversible with one `items-center` on `Region/Sponsors`.
-  Every region rect itself still matches the measured `0.1.0` boxes within 0.5 px.
+  `#E8C86B`, accent-strong `#D4AF37`, accent-contrast `#241C05`, link `#9EC1FF`, focus `#E8C86B`.
+  The `@theme` block is `static` because Tailwind 4 tree-shakes unused theme variables, there is no
+  `prefers-color-scheme` and no light value (an OBS source never follows a system preference), and
+  `body` is transparent so the stage paints the canvas. `.frame-border` and `.neonText` keep the
+  `0.1.0` geometry (4 px border, `inset 0 0 5px` / `0 0 10px`, the eight text-shadow offsets
+  `7 10 21 42 82 92 102 151` px) with role colours, and the Blog type scale replaces the ad-hoc
+  `text-5xl` sizes.
+- **Sponsor strip centring**: `0.1.0` centred the header on `/main-show` but left it top-aligned on
+  the four session pages, so one region component could not reproduce both. The header is centred
+  everywhere now: `/scenes/just-chatting/default` stays pixel-identical and the session scenes move
+  their header content down 39.5 px inside an unchanged strip. It is the only non-colour geometry
+  change of the refactor and is reversible with one `items-center`.
+- **Runtime config and environment**: `runtimeConfig` declares `guillimanFeedUrl` and
+  `guillimanFeedToken` (both private, both defaulting to `''` so the CI-built image takes them at
+  server start) and no longer declares `twitchClientId`, `twitchClientSecret`, `twitchOauthUrl` or
+  `overlayApiKey`. The names are `NUXT_GUILLIMAN_FEED_URL` (the full feed URL, e.g.
+  `http://guilliman:3000/api/v1/streaming/feed`) and `NUXT_GUILLIMAN_FEED_TOKEN` (the `ovft_…`
+  token); the repository's compose file forwards those two and nothing else.
+- **Dependencies**: `tmi.js` and `@types/tmi.js` left `package.json` and `bun.lock`; `dayjs` stays,
+  deliberately unused.
 
 ### Removed
 
-- **the five legacy scene pages**: `app/pages/index.vue`, `app/pages/main-show.vue`,
-  `app/pages/countdown.vue`, `app/pages/be-right-back.vue` and `app/pages/goodbye.vue`. Their URLs
-  are `302` aliases of the scene routes (`routeRules` in `nuxt.config.ts`), so the OBS scene
-  collection built on `0.1.0` keeps working; `git checkout` and a rebuild still rolls back.
-- **`app/layouts/main.vue`**: the six-row viewport grid every page used. The stage owns the canvas,
-  so there is no page layout left, and `app/app.vue` renders `NuxtPage` directly.
-- **`app/components/Banner/index.vue`, `app/components/Social/Section.vue`,
-  `app/components/Cam/Frame.vue`, `app/components/Chat/Frame.vue` and
-  `app/components/Screen/Frame.vue`**: replaced by the `Region/*` bodies, which receive their
-  options from the scene configuration instead of hard-coding the two social handles, the sponsor
-  logo or the aspect ratio. The directory-level cleanup of the emptied `app/layouts/`,
-  `app/components/Banner/`, `app/components/Cam/`, `app/components/Chat/`, `app/components/Screen/`
-  and `app/components/Social/` folders came with them.
+- **The five legacy scene pages and the `main` layout**: `app/pages/{index,main-show,countdown,
+be-right-back,goodbye}.vue` and `app/layouts/main.vue`. Their URLs are the `302` aliases above and
+  `app/app.vue` renders `NuxtPage`, because the stage is the root.
+- **The `0.1.0` frame components**: `Banner/index.vue`, `Social/Section.vue`, `Cam/Frame.vue`,
+  `Chat/Frame.vue` and `Screen/Frame.vue`, replaced by the `Region/*` bodies that take their options
+  from the scene configuration instead of hard-coding handles, the sponsor logo or an aspect ratio.
+- **The Twitch surface and the shared API key**: `server/api/auth/twitch/get-token.get.ts`,
+  `server/api/chat-bot/init.get.ts`, `server/api/chat-bot/stop.get.ts`,
+  `server/services/twitchServices.ts`, `server/services/index.ts`, `vendors/tmi.ts`,
+  `vendors/index.ts`, `interfaces/Twitch.ts`, `interfaces/index.ts`, `server/utils/apiKey.ts`,
+  `server/middleware/api-key-guard.ts` and the three `api-key*.test.ts` suites are gone, so those
+  routes answer `404` and `server/api/stream/feed.get.ts` is the only backend call left. The overlay
+  holds no platform credential any more: the read-only `ovft_` token replaces `OVERLAY_API_KEY` and
+  lives only in this container's environment.
+
+### Fixed
+
+- **A hung upstream was not released when the client left first**: the abort listener was registered
+  after the `fetch` resolved, so a browser disconnecting while Guilliman had not answered left the
+  upstream socket open and the feed slot taken. It is registered before the fetch, the aborted-fetch
+  branch answers `499` without counting a feed failure, and a test hangs the fake upstream and
+  disconnects the client.
+- **Only valid CSS hex colours reach the chat author name**: `authorColor` accepts exactly `#RGB`,
+  `#RGBA`, `#RRGGBB` or `#RRGGBBAA` and answers `null` otherwise, so `#fffff`, `red` or a value with
+  an embedded newline can never reach the `--author-color` custom property.
+- **A `?token=` value could surface in a 404 body**: h3 captures the request URL before middleware
+  runs, so `server/middleware/hide-token-query.ts` now strips the parameter for the feed proxy and
+  redirects any other URL that carries one to its clean form.
+- **Flaky HTTP suites**: `reservePort()` bound an ephemeral port, released it and handed it to the
+  spawned server, so a parallel run could take it in between. Both suites spawn with `PORT=0` and
+  read the port Nitro prints (`tests/support/overlay-server.ts`), share the feed harness
+  (`tests/support/feed-harness.ts`) and keep the verifier's reducer probes as
+  `tests/stream-reducers.regression.unit.test.ts`.
+
+- **a Guilliman restart froze the overlay instead of reconnecting it**: when the upstream body ended
+  abruptly (Guilliman killed or swapped by Watchtower), the proxy left the browser's response open, so
+  the `EventSource` never saw a close and the scene stayed frozen until the source was reloaded — the
+  F2 end-to-end run caught it. `server/api/stream/feed.get.ts` now writes the response itself and
+  pipes the upstream body with `node:stream/promises.pipeline`: it calls `res.end()` when Guilliman
+  closes the body and destroys the response when the upstream socket dies, so the browser sees the
+  close and reconnects. The preamble, the header set, the early-abort release and the `503` mapping are
+  unchanged.
+- **the feed client never re-created a connection the browser had abandoned**: a reconnect that gets a
+  non-200 answer — a `503` while Guilliman restarts, which is the production path — closes the
+  `EventSource` for good (the browser fires one `error`, sets `readyState` to `CLOSED` and never
+  retries), so waiting for the third error left the scene frozen. The client now takes over on the
+  first `error` when the source is already closed and keeps the 1/2/4/8/16/30 s backoff, one connection
+  at a time. The end-to-end run confirms it: the killed stream reconnects, the client's own requests
+  carry `Last-Event-ID` (`epoch-1-3` in the check), Guilliman answers `resync`, the stale lines are
+  dropped and the new epoch renders without a reload.
 
 ## [0.1.0] - 2026-12-09
 
