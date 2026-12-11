@@ -20,12 +20,17 @@ import {
  * the id, and unknown frames ignored. Everything is injected (source factory,
  * store, scheduler), so no DOM and no timers are involved.
  */
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSED = 2;
+
 class FakeSource implements EventSourceLike {
   readonly listeners = new Map<
     string,
     Array<(event: MessageEventLike) => void>
   >();
-  closed = false;
+  /** The browser's `EventSource.readyState`, which the client reads. */
+  readyState = CONNECTING;
 
   constructor(readonly url: string) {}
 
@@ -36,10 +41,11 @@ class FakeSource implements EventSourceLike {
   }
 
   close() {
-    this.closed = true;
+    this.readyState = CLOSED;
   }
 
   emit(type: string, event: MessageEventLike = { data: '' }) {
+    if (type === 'open') this.readyState = OPEN;
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
@@ -73,6 +79,7 @@ interface Harness {
 }
 
 function harness(initialId: string | null = null) {
+  const store = fakeStore(initialId);
   const sources: FakeSource[] = [];
   const delays: number[] = [];
   let timers: Array<{ delay: number; run: () => void; cancelled: boolean }> =
@@ -87,7 +94,7 @@ function harness(initialId: string | null = null) {
       sources.push(source);
       return source;
     },
-    store: fakeStore(initialId),
+    store,
     schedule: (delay, run) => {
       delays.push(delay);
       const timer = { delay, run, cancelled: false };
@@ -108,6 +115,7 @@ function harness(initialId: string | null = null) {
 
   return {
     client,
+    store,
     sources,
     delays,
     states,
@@ -239,7 +247,7 @@ describe('createFeedClient', () => {
     expect(test1.pendingTimers()).toBe(0);
 
     first.emit('error');
-    expect(first.closed).toBe(true);
+    expect(first.readyState).toBe(CLOSED);
     expect(test1.states.at(-1)?.status).toBe('retrying');
     expect(test1.delays).toEqual([1_000]);
 
@@ -264,7 +272,7 @@ describe('createFeedClient', () => {
     first.emit('error');
 
     expect(test1.delays).toEqual([]);
-    expect(first.closed).toBe(false);
+    expect(first.readyState).not.toBe(CLOSED);
 
     first.emit('error');
     expect(test1.delays).toEqual([1_000]);
@@ -325,6 +333,76 @@ describe('createFeedClient', () => {
     test1.client.start();
 
     expect(test1.sources.length).toBe(1);
+  });
+
+  test('reconnects with the stored id after the server closes the stream (O3c)', () => {
+    const test1 = harness();
+    const first = test1.sources[0]!;
+
+    first.emit('open');
+    first.emit('chat', { data: '{"eventId":"c1"}', lastEventId: 'epoch-7' });
+
+    // A server-side close is an `error` event with no `open` in between, so the
+    // client's own reconnection takes over after the third one.
+    first.emit('error');
+    first.emit('error');
+    first.emit('error');
+    test1.runNextTimer();
+
+    expect(test1.sources.at(-1)?.url).toBe(
+      '/api/stream/feed?lastEventId=epoch-7',
+    );
+    expect(test1.states.at(-1)?.lastEventId).toBe('epoch-7');
+  });
+
+  test('takes over immediately when a reconnect fails permanently (O3c)', () => {
+    const test1 = harness();
+    const first = test1.sources[0]!;
+
+    first.emit('open');
+    first.emit('chat', { data: '{"eventId":"c1"}', lastEventId: 'epoch-3' });
+
+    // A reconnect that gets a non-200 answer closes the EventSource for good: the
+    // browser fires one `error`, sets readyState to CLOSED and never retries, so
+    // the client must re-create the connection itself.
+    first.readyState = CLOSED;
+    first.emit('error');
+
+    expect(test1.states.at(-1)?.status).toBe('retrying');
+    expect(test1.delays).toEqual([1_000]);
+
+    test1.runNextTimer();
+
+    expect(test1.sources.at(-1)?.url).toBe(
+      '/api/stream/feed?lastEventId=epoch-3',
+    );
+  });
+
+  test('accepts a resync status frame and keeps dispatching frames (O3c)', () => {
+    const test1 = harness();
+    const source = test1.sources[0]!;
+
+    source.emit('open');
+    source.emit('chat', {
+      data: '{"eventId":"old"}',
+      lastEventId: 'epoch-1-5',
+    });
+    source.emit('status', {
+      data: '{"state":"connected","epoch":"epoch-2","resync":true}',
+    });
+
+    expect(test1.store.value).toBeNull();
+    expect(test1.states.at(-1)?.resync).toBe(true);
+    expect(test1.states.at(-1)?.status).toBe('resyncing');
+
+    // A new epoch keeps the same connection: the next frames still render.
+    source.emit('chat', {
+      data: '{"eventId":"new"}',
+      lastEventId: 'epoch-2-1',
+    });
+
+    expect(test1.chats).toEqual(['old', 'new']);
+    expect(test1.store.value).toBe('epoch-2-1');
   });
 
   test('exposes the session storage key the composable persists under', () => {
