@@ -5,11 +5,11 @@ services:
     ports:
       - '3000:3000'
     restart: always
-    # Names only: the values come from the untracked .env next to this file, or
-    # from the deployment environment. The NUXT_ prefix is what Nuxt's runtime
-    # config reads; the image is built without any secret.
+    # Names only: the values come from the untracked environment file next to this
+    # compose file, or from the deployment environment. The NUXT_ prefix is what
+    # Nuxt's runtime config reads, and the image is built without any secret: the
+    # overlay holds no platform credential, only the read-only Guilliman feed
+    # token, which stays in this container.
     environment:
-      - NUXT_TWITCH_CLIENT_ID=${NUXT_TWITCH_CLIENT_ID:-}
-      - NUXT_TWITCH_CLIENT_SECRET=${NUXT_TWITCH_CLIENT_SECRET:-}
-      - NUXT_TWITCH_OAUTH_URL=${NUXT_TWITCH_OAUTH_URL:-}
-      - NUXT_OVERLAY_API_KEY=${NUXT_OVERLAY_API_KEY:-}
+      - NUXT_GUILLIMAN_FEED_URL=${NUXT_GUILLIMAN_FEED_URL:-}
+      - NUXT_GUILLIMAN_FEED_TOKEN=${NUXT_GUILLIMAN_FEED_TOKEN:-}
