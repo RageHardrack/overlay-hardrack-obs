@@ -33,7 +33,7 @@ Prerequisites:
 
 | Requirement | Why                                                    |
 | :---------- | :----------------------------------------------------- |
-| Bun 1.4     | The only package manager this project uses             |
+| Bun 1.5     | The only package manager this project uses             |
 | Node ≥ 24   | Portless (the dev proxy) declares `engines.node >= 24` |
 | Docker      | Only for building or running the container image       |
 
@@ -309,8 +309,8 @@ bun scripts/fake-feed.ts   # A local fake of Guilliman's feed (development only)
 bun run generate   # Static prerender of every route into .output/public
 bun run preview    # Serve the built output on port 3000
 bun x nuxi typecheck       # Vue + TypeScript check over the whole project
-bun run format     # Prettier over **/*.{ts,vue,js,json,css,md,yml,yaml}
-bun x prettier --check .   # Verify formatting and import order without writing
+bun run format             # bun fmt over the repository, reads .prettierrc and .prettierignore
+bun run format:check       # Verify formatting without writing
 ```
 
 Ports, in short:
@@ -358,12 +358,15 @@ point the proxy at a local fake, so a test run can never reach a real feed or a 
 
 ## Formatting
 
-Prettier with the Lascar import ramp: framework/core imports first (`vue`, then Nuxt), then
-third-party modules, then internal `~/`, `@/` and relative imports, each group separated by a blank
-line and sorted by length. Configuration lives in [`.prettierrc`](.prettierrc), exclusions in
-[`.prettierignore`](.prettierignore). `bun run format` covers TypeScript, Vue, JavaScript, JSON, CSS
-and also Markdown and YAML, so the docs and `docker-compose.yml` stay formatted too. There is no
-ESLint step.
+Formatting runs on Bun's built-in formatter, `bun fmt`. It reads the same [`.prettierrc`](.prettierrc),
+including the Lascar import ramp (`@trivago/prettier-plugin-sort-imports`): framework/core imports
+first (`vue`, then Nuxt), then third-party modules, then internal `~/`, `@/` and relative imports,
+each group separated by a blank line and sorted by length. Exclusions live in
+[`.prettierignore`](.prettierignore). `bun run format` writes the repository and
+`bun run format:check` verifies it without writing; both cover `.` — TypeScript, Vue, JavaScript,
+JSON, CSS, Markdown and YAML, so the docs and `docker-compose.yml` stay formatted too. `prettier`
+and the trivago plugin stay installed for the editor extension, and the CI step runs
+`bun run format:check`. There is no ESLint step.
 
 ## Tech stack
 
@@ -375,10 +378,10 @@ ESLint step.
 | Stream feed     | Guilliman's SSE feed through the Nitro proxy; `EventSource` in the browser, no client library, no platform SDK                                                                                                                                  |
 | Dates           | `dayjs` 1.11.23 — kept deliberately for future date handling, no source imports it yet                                                                                                                                                          |
 | Types           | `typescript` 5.9.3 with `vue-tsc` 3.4.1 and `@types/node` 26.6.11 — **TypeScript pinned below 7**: `vue-tsc` still loads `typescript/lib/tsc`, which TypeScript 7 no longer exports                                                             |
-| Package manager | [Bun](https://bun.sh/) 1.4 (`packageManager: bun@1.4.0`, `bun.lock`)                                                                                                                                                                            |
+| Package manager | [Bun](https://bun.sh/) 1.5 (`packageManager: bun@1.5.0`, `bun.lock`)                                                                                                                                                                            |
 | Local ports     | [Portless](https://portless.org/) `^0.19.0` — `PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run …`                                                                                                                                              |
-| Formatting      | Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0`                                                                                                                                                                           |
-| Container       | `oven/bun:1.4.0-alpine` (deps, build and runtime stages)                                                                                                                                                                                        |
+| Formatting      | `bun fmt` (Bun's built-in formatter); Prettier `^3.10.2` + `@trivago/prettier-plugin-sort-imports` `^6.1.0` kept for the editor extension                                                                                                       |
+| Container       | `oven/bun:1.5.0-alpine` (deps, build and runtime stages)                                                                                                                                                                                        |
 
 ## Branching and releases
 
@@ -400,7 +403,7 @@ The project follows GitFlow with two long-lived branches:
 ### Continuous integration and releases
 
 - [`ci.yml`](.github/workflows/ci.yml) runs on every push to `dev` and on every pull request into
-  `dev` or `main`: `bun install --frozen-lockfile`, `bun x prettier --check .`,
+  `dev` or `main`: `bun install --frozen-lockfile`, `bun run format:check`,
   `bun x nuxi typecheck`, `bun run build`, `bun test` and the tests of the release-notes script.
 - A release PR (`dev → main`, or `hotfix/* → main`) is validated by
   [`release-check.yml`](.github/workflows/release-check.yml): the source branch, a new dated
@@ -417,7 +420,7 @@ The project follows GitFlow with two long-lived branches:
 
 Three pieces drive the container setup:
 
-- [`Dockerfile`](Dockerfile): three `oven/bun:1.4.0-alpine` stages — install with
+- [`Dockerfile`](Dockerfile): three `oven/bun:1.5.0-alpine` stages — install with
   `bun install --frozen-lockfile`, build with `bun run build`, then run the Nitro server with
   `bun .output/server/index.mjs` on port 3000 as the unprivileged `bun` user. It is built without
   any secret: the two `NUXT_GUILLIMAN_*` variables are read when the server starts, not when it

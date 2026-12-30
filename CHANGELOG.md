@@ -82,6 +82,12 @@ be-right-back,goodbye}`. Adding a game is one file — no registry edit, no page
   token); the repository's compose file forwards those two and nothing else.
 - **Dependencies**: `tmi.js` and `@types/tmi.js` left `package.json` and `bun.lock`; `dayjs` stays,
   deliberately unused.
+- **Toolchain**: Bun moves to `1.5.0` — `packageManager: bun@1.5.0`, `bun-version: 1.5.0` in both
+  workflows and `oven/bun:1.5.0-alpine` in all three `Dockerfile` stages — and formatting moves to
+  Bun's built-in formatter over the same scope: `bun run format` writes with `bun fmt`,
+  `bun run format:check` (`bun fmt --check .`) replaces `bun x prettier --check .` in CI, and
+  `.prettierrc`, `.prettierignore`, `prettier` and `@trivago/prettier-plugin-sort-imports` stay
+  installed for the editor extension.
 
 ### Removed
 

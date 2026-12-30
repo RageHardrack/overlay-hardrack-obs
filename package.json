@@ -2,7 +2,7 @@
   "name": "overlay-hardrack-obs",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "build": "nuxt build",
     "dev": "PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nuxt dev",
@@ -11,7 +11,8 @@
     "preview": "nuxt preview",
     "test": "bun test",
     "postinstall": "nuxt prepare",
-    "format": "prettier --write \"**/*.{ts,vue,js,json,css,md,yml,yaml}\""
+    "format": "bun fmt .",
+    "format:check": "bun fmt --check ."
   },
   "devDependencies": {
     "@nuxt/icon": "2.6.5",
