@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
 
 The release that turns the overlay into a display client of Guilliman's stream hub: one fixed stage
 with topic layouts on the brand's dark palette, chat and alerts rendered from a single
@@ -10,14 +10,14 @@ server-sent-events feed, and no platform credential of its own.
 
 ### Added
 
-- **One stage, seven named regions (S4)**: every scene renders `Scene/Stage`, a fixed 1920×1080
+- **One stage, seven named regions**: every scene renders `Scene/Stage`, a fixed 1920×1080
   canvas (`transform: scale(min(vw/1920, vh/1080))`, origin top-left, overflow hidden) and
   `Scene/Region` places seven absolute boxes — `sponsors`, `title`, `camera`, `screen`, `chat`,
   `alerts`, `social` — each with its own presentation component. Paint order is fixed in code
   (`REGION_ORDER`), a hidden region is absent from the DOM, `background: 'canvas'` paints
   `--color-canvas` and `'transparent'` lets OBS alpha through, and `useStageScale` keeps the scale
   reactive through the pure `scaleFor`.
-- **Topic layouts (S3)**: a scene is `/scenes/<topic>/<layout>` and resolves as the merge of a
+- **Topic layouts**: a scene is `/scenes/<topic>/<layout>` and resolves as the merge of a
   complete `app/scenes/base.ts`, a topic layer and a layout layer. The framework-free half lives in
   `app/utils/scene/`: `mergeScene` (objects merge recursively, arrays replace, `undefined` inherits,
   nothing is mutated), `assertSceneConfig` (the only path from `unknown` to `SceneConfig`, with the
@@ -28,7 +28,7 @@ be-right-back,goodbye}`. Adding a game is one file — no registry edit, no page
 - **`302` aliases for the pre-stage URLs**: `/`, `/main-show`, `/countdown`, `/be-right-back` and
   `/goodbye` redirect to their scene routes, so an OBS scene collection built on `0.1.0` keeps
   working and rolling back stays cheap.
-- **Display-only stream feed (S2)**: the overlay stopped owning Twitch and displays Guilliman's SSE
+- **Display-only stream feed**: the overlay stopped owning Twitch and displays Guilliman's SSE
   feed. `server/api/stream/feed.get.ts` is a same-origin Nitro proxy that sends
   `Authorization: Bearer <ovft_…>`, forwards a valid `Last-Event-ID`, pipes the body unbuffered,
   aborts the upstream when the client leaves and answers a fixed `503` before any `fetch` when the
@@ -58,7 +58,7 @@ be-right-back,goodbye}`. Adding a game is one file — no registry edit, no page
 
 ### Changed
 
-- **Brand palette (S5, S8)**: the three `0.1.0` colours (`gold`, `black-coffee`, `bone`) and the
+- **Brand palette**: the three `0.1.0` colours (`gold`, `black-coffee`, `bone`) and the
   opaque blue gradient give way to the Blog redesign's thirteen semantic roles with their dark
   values — canvas `#0E1218`, surface `#161C24`, surface-muted `#1E262F`, content `#F1EFEA`,
   content-muted `#B4BCC7`, line `#2A333D`, brand `#16202E`, brand-contrast `#F5F3ED`, accent
